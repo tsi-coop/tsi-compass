@@ -129,8 +129,8 @@ td{padding:11px 14px;font-size:13px;border-bottom:1px solid #f0f4f8;vertical-ali
         <input id="f-search" type="search" placeholder="Search by title, description, or reported by…" oninput="onSearchInput()">
       </div>
       <table>
-        <thead><tr><th>Title</th><th>Category</th><th>Subcategory</th><th>Priority</th><th>Status</th><th>Reported By</th><th>Assigned To</th><th>Asset</th><th>Created</th><th>Actions</th></tr></thead>
-        <tbody id="t-body"><tr><td colspan="10" class="empty">Loading…</td></tr></tbody>
+        <thead><tr><th>Title</th><th>Category</th><th>Subcategory</th><th>Priority</th><th>Status</th><th>Reported By</th><th>Assigned To</th><th>Asset</th><th>Created</th><th>Approved</th><th>Actions</th></tr></thead>
+        <tbody id="t-body"><tr><td colspan="11" class="empty">Loading…</td></tr></tbody>
       </table>
       <div class="pagination">
         <span id="page-info">-</span>
@@ -228,7 +228,7 @@ function renderTickets(list,total){
   var body=document.getElementById('t-body');
   var n=(total!=null?total:list.length);
   var cnt=document.getElementById('t-count');if(cnt)cnt.textContent=n+' ticket'+(n!==1?'s':'');
-  if(!list.length){body.innerHTML='<tr><td colspan="10" class="empty">No tickets found.</td></tr>';return;}
+  if(!list.length){body.innerHTML='<tr><td colspan="11" class="empty">No tickets found.</td></tr>';return;}
   body.innerHTML=list.map(function(t){
     return '<tr>'+
       '<td><strong>'+esc(t.title)+'</strong></td>'+
@@ -240,6 +240,7 @@ function renderTickets(list,total){
       '<td>'+esc(t.assigned_to_name||'Unassigned')+'</td>'+
       '<td>'+esc(t.asset_name||'-')+'</td>'+
       '<td>'+fmtDateTime(t.created_at)+'</td>'+
+      '<td>'+fmtDateTime(t.approved_at)+'</td>'+
       '<td><div class="row-actions"><button class="btn sm" onclick="openEdit(\''+t.id+'\')">Detail</button>'+
         (t.incident_id?'<a class="btn sm" style="color:var(--red);border-color:#fde8e8" href="incidents-register.html?q='+encodeURIComponent(t.title)+'">View Incident</a>':'<button class="btn sm" style="color:var(--red);border-color:#fde8e8" onclick="escalateTicket(\''+t.id+'\',\''+esc(t.title)+'\')">Escalate</button>')+
         (isSuperAdmin?'<button class="btn sm" style="color:var(--red);border-color:#fde8e8" onclick="deleteTicket(\''+t.id+'\',\''+esc(t.title)+'\')">Delete</button>':'')+'</div></td>'+
