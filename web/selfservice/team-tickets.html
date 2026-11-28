@@ -189,6 +189,16 @@ function switchTab(tab) {
 var TICKET_PILL = { OPEN:'<span class="pill watch">Open</span>', IN_PROGRESS:'<span class="pill info">In Progress</span>', RESOLVED:'<span class="pill good">Resolved</span>', CLOSED:'<span class="pill neu">Closed</span>' };
 var CHANGE_PILL = { DRAFT:'<span class="pill neu">Draft</span>', SUBMITTED:'<span class="pill watch">Submitted</span>', APPROVED:'<span class="pill good">Approved</span>', REJECTED:'<span class="pill risk">Rejected</span>', COMPLETED:'<span class="pill info">Completed</span>' };
 
+// approval_status overrides the request's own status/stage pill while a
+// decision is outstanding or was declined - otherwise a rejected ticket
+// still sitting at its original OPEN/SUBMITTED status reads as a normal,
+// still-live request instead of something already dead.
+function statusPill(row, defaultPill) {
+  if (row.approval_status === 'PENDING') return '<span class="pill watch">Awaiting Approval</span>';
+  if (row.approval_status === 'REJECTED') return '<span class="pill risk" title="' + esc(row.rejection_reason || '') + '">Rejected</span>';
+  return defaultPill;
+}
+
 // approval_status is NOT_REQUIRED/PENDING/APPROVED/REJECTED - distinct from
 // the request's own status/stage pill above. Returns '' (no detail row) when
 // no approval was ever required.
@@ -271,7 +281,7 @@ function loadTickets(page) {
         '<td>' + esc(t.requester_name || '-') + '</td>' +
         '<td>' + esc(t.category_name || '-') + '</td>' +
         '<td><span class="tag">' + esc(t.priority) + '</span></td>' +
-        '<td>' + (TICKET_PILL[t.status] || esc(t.status)) + '</td>' +
+        '<td>' + statusPill(t, TICKET_PILL[t.status] || esc(t.status)) + '</td>' +
         '<td>' + fmtDateTime(t.created_at) + '</td>' +
         '<td><button type="button" class="btn sm" onclick="event.stopPropagation();openTicketDetail(\'' + esc(t.id) + '\')">View</button></td>' +
         '</tr>';
@@ -300,7 +310,7 @@ function loadChanges(page) {
         '<td><strong>' + esc(c.title) + '</strong></td>' +
         '<td>' + esc(c.requester_name || '-') + '</td>' +
         '<td><span class="tag">' + esc(c.stage || '-') + '</span></td>' +
-        '<td>' + (CHANGE_PILL[c.status] || esc(c.status)) + '</td>' +
+        '<td>' + statusPill(c, CHANGE_PILL[c.status] || esc(c.status)) + '</td>' +
         '<td>' + fmtDateTime(c.created_at) + '</td>' +
         '<td><button type="button" class="btn sm" onclick="event.stopPropagation();openChangeDetail(\'' + esc(c.id) + '\')">View</button></td>' +
         '</tr>';
@@ -322,7 +332,7 @@ function openTicketDetail(id) {
     detailField('Category', esc(t.category_name || '-')) +
     detailField('Subcategory', esc(t.subcategory_name || '-')) +
     detailField('Priority', '<span class="tag">' + esc(t.priority) + '</span>') +
-    detailField('Status', TICKET_PILL[t.status] || esc(t.status)) +
+    detailField('Status', statusPill(t, TICKET_PILL[t.status] || esc(t.status))) +
     detailField('Submitted', fmtDateTime(t.created_at)) +
     approvalDetailHtml(t);
   document.getElementById('detail-description').textContent = t.description || '-';
@@ -342,7 +352,7 @@ function openChangeDetail(id) {
   document.getElementById('detail-fields').innerHTML =
     detailField('Requested By', esc(c.requester_name || '-')) +
     detailField('Stage', '<span class="tag">' + esc(c.stage || '-') + '</span>') +
-    detailField('Status', CHANGE_PILL[c.status] || esc(c.status)) +
+    detailField('Status', statusPill(c, CHANGE_PILL[c.status] || esc(c.status))) +
     detailField('Submitted', fmtDateTime(c.created_at)) +
     approvalDetailHtml(c);
   document.getElementById('detail-description').textContent = c.description || '-';

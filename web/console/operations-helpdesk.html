@@ -213,6 +213,15 @@ function fmtDateTime(s){
 }
 
 var SPILL={OPEN:'<span class="pill risk">Open</span>',IN_PROGRESS:'<span class="pill watch">In Progress</span>',RESOLVED:'<span class="pill good">Resolved</span>',CLOSED:'<span class="pill neu">Closed</span>'};
+
+// A rejected ticket keeps its original OPEN/IN_PROGRESS status untouched (the
+// Supervisor gate doesn't touch ht.status), so without this override it would
+// look exactly like any other live ticket here - leaving staff to wonder
+// where a ticket a requester mentioned actually went.
+function statusPill(t){
+  if(t.approval_status==='REJECTED') return '<span class="pill risk" title="'+esc(t.rejection_reason||'')+'">Rejected</span>';
+  return SPILL[t.status]||esc(t.status||'-');
+}
 var PPILL={CRITICAL:'<span class="pill risk">Critical</span>',HIGH:'<span class="pill watch">High</span>',MEDIUM:'<span class="pill info">Medium</span>',LOW:'<span class="pill good">Low</span>'};
 
 function renderTickets(list,total){
@@ -226,7 +235,7 @@ function renderTickets(list,total){
       '<td>'+esc(t.category_name||'-')+'</td>'+
       '<td>'+esc(t.subcategory_name||'-')+'</td>'+
       '<td>'+(PPILL[t.priority]||esc(t.priority||'-'))+'</td>'+
-      '<td>'+(SPILL[t.status]||esc(t.status||'-'))+'</td>'+
+      '<td>'+statusPill(t)+'</td>'+
       '<td>'+esc(t.created_by_name||'-')+'</td>'+
       '<td>'+esc(t.assigned_to_name||'Unassigned')+'</td>'+
       '<td>'+esc(t.asset_name||'-')+'</td>'+

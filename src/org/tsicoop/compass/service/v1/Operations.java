@@ -143,11 +143,13 @@ public class Operations implements Action {
         if (!isBlank(status)) where.append(" AND cr.status=?");
         if (!isBlank(stage))  where.append(" AND cr.stage=?");
         if (!isBlank(search)) where.append(" AND (cr.title ILIKE ? OR cr.description ILIKE ?)");
-        // Change requests awaiting Supervisor approval are invisible to IT/GRC
-        // queues entirely (not present-but-locked) until a Supervisor approves
-        // them. Must be an explicit allow-list, not "!= PENDING" - REJECTED is
-        // also != PENDING and must stay out of the IT/GRC queue too.
-        if ("IT_STAFF".equals(role) || "GRC_OFFICER".equals(role)) where.append(" AND cr.approval_status IN ('APPROVED','NOT_REQUIRED')");
+        // Change requests still awaiting Supervisor approval are invisible to
+        // IT/GRC queues entirely (not present-but-locked) until a Supervisor
+        // decides. Once decided - approved OR rejected - it's visible, so a
+        // rejection doesn't just vanish and leave staff wondering where a
+        // change request went; the UI marks rejected ones clearly instead
+        // (see change-request status rendering).
+        if ("IT_STAFF".equals(role) || "GRC_OFFICER".equals(role)) where.append(" AND cr.approval_status != 'PENDING'");
 
         PoolDB pool = null; Connection conn = null; PreparedStatement p = null; ResultSet rs = null;
         JSONArray list = new JSONArray();
@@ -581,12 +583,14 @@ public class Operations implements Action {
         if (!isBlank(createdTo))   where.append(" AND ht.created_at < (?::date + interval '1 day')");
         if (!isBlank(closedFrom))  where.append(" AND ht.closed_at >= ?::date");
         if (!isBlank(closedTo))    where.append(" AND ht.closed_at < (?::date + interval '1 day')");
-        // Tickets awaiting Supervisor approval are invisible to IT/GRC/team
-        // queues entirely (not present-but-locked) until a Supervisor
-        // approves them. Must be an explicit allow-list, not "!= PENDING" -
-        // REJECTED is also != PENDING and must stay out of these queues too.
+        // Tickets still awaiting Supervisor approval are invisible to
+        // IT/GRC/team queues entirely (not present-but-locked) until a
+        // Supervisor decides. Once decided - approved OR rejected - it's
+        // visible, so a rejection doesn't just vanish and leave staff
+        // wondering where a ticket went; the UI marks rejected ones clearly
+        // instead (see ticket status rendering in operations-helpdesk.html).
         String teamFilter = STAFF_ROLE_TEAM.get(role);
-        if (teamFilter != null || "GRC_OFFICER".equals(role)) where.append(" AND ht.approval_status IN ('APPROVED','NOT_REQUIRED')");
+        if (teamFilter != null || "GRC_OFFICER".equals(role)) where.append(" AND ht.approval_status != 'PENDING'");
         if (teamFilter != null) where.append(" AND tc.owning_team = ?");
 
         PoolDB pool = null; Connection conn = null; PreparedStatement p = null; ResultSet rs = null;

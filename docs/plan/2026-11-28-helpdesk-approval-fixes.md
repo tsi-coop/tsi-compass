@@ -29,21 +29,54 @@ excludes `PENDING` — `REJECTED` also satisfies `!= 'PENDING'`, so rejected
 tickets flow straight into the IT queue exactly like approved ones, with no
 distinction in the UI.
 
-**Fix — implemented 2026-11-28.**
-- Changed both filters (`Operations.java` ~line 137 for `change_requests`,
-  ~line 568 for `helpdesk_tickets`) from `approval_status != 'PENDING'` to
-  an explicit allow-list: `approval_status IN ('APPROVED','NOT_REQUIRED')`.
-  Confirmed the identical bug existed in both the ticket and change-request
-  queues; both fixed.
-- Left the separate `approval_status != 'PENDING'` guards on the
-  update/delete actions (~lines 226, 715, 891, 963) untouched — those gate
-  *editing*, not *queue visibility*, and are a different, correctly-scoped
-  check.
-- Verified with `mvn -o compile`. No DB migration needed — pure query-logic
-  fix.
+**Fix — implemented 2026-11-28, revised 2026-11-28 after demo review.**
+
+First pass: changed both filters (`Operations.java` ~line 137 for
+`change_requests`, ~line 568 for `helpdesk_tickets`) from
+`approval_status != 'PENDING'` to an explicit allow-list
+`approval_status IN ('APPROVED','NOT_REQUIRED')`, hiding rejected
+tickets/changes from IT/GRC/team queues entirely.
+
+**That overcorrected.** Watching the demo video surfaced the real problem:
+hiding a rejected ticket completely just trades one confusion for another
+— IT support, the manager, and the employee all need to be able to find a
+rejected ticket and see unambiguously that it's rejected, or a rejected
+ticket just "disappears" and people wonder where it went (exactly what the
+original bug report was reacting to, just from the other direction). The
+actual fix needed both halves at once: **visible, but unmistakably
+marked** — which the first pass only gave to the employee's own "My
+Requests" list (it already had a `statusPill()` override; nothing else
+did).
+
+- Filters reverted to `approval_status != 'PENDING'` (`Operations.java`,
+  both `listChanges` ~line 150 and `listTickets` ~line 591) — this was
+  the *filter condition* from before the original bug report, which was
+  never actually wrong; what was missing was the marking, not the
+  visibility.
+- Added a `statusPill()`-style override, so a ticket/change whose
+  `approval_status` is `REJECTED` shows a red "Rejected" pill (with the
+  rejection reason as a tooltip) **in place of** its own
+  OPEN/IN_PROGRESS/SUBMITTED status — which `Supervisor.rejectTicket`/
+  `rejectChange` never touch, so without this override a rejected item
+  still reads as a normal, live request:
+  - `web/console/operations-helpdesk.html` (IT/team queue table)
+  - `web/console/operations-changes.html` (IT/GRC change queue table)
+  - `web/selfservice/team-tickets.html` (manager's Team Requests — table
+    rows **and** the detail panel's "Status" field for both tickets and
+    changes; this page already had a separate "Approval" detail line from
+    item 2, which stays as the place to see the timestamp + full reason)
+  - `web/selfservice/index.html` (employee's own list) already had this
+    from before this plan's work — confirmed unchanged, no fix needed
+    there.
+- Verified with `mvn -o clean compile` and live, redeployed, against the
+  actual rejected ticket from the item 1 demo recording: both the IT
+  Staff and the Manager demo accounts now see it with a clear red
+  "Rejected" pill instead of either "No tickets found" (the
+  over-corrected state) or an unmarked "Open" (the original bug).
 - Still open: add a regression test (create a ticket requiring approval,
-  reject it, assert it does **not** appear in the `Operations` listing for
-  `IT_STAFF`/`GRC_OFFICER`).
+  reject it, assert it **does** appear in the `Operations`/`Supervisor`
+  listings with `approval_status: REJECTED`, and is **not** returned when
+  still `PENDING`).
 
 ---
 

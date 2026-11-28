@@ -193,6 +193,15 @@ function fmtDateTime(s){
 
 var STATUS_PILL={DRAFT:'<span class="pill neu">Draft</span>',SUBMITTED:'<span class="pill watch">Submitted</span>',APPROVED:'<span class="pill good">Approved</span>',REJECTED:'<span class="pill risk">Rejected</span>',COMPLETED:'<span class="pill info">Completed</span>'};
 
+// cr.status (this map) is the change's own lifecycle field and is untouched
+// by a Supervisor's pre-approval rejection (cr.approval_status) - without
+// this override a Supervisor-rejected change still reads "Submitted" here,
+// indistinguishable from one still actually in flight.
+function statusPill(c){
+  if(c.approval_status==='REJECTED') return '<span class="pill risk" title="'+esc(c.rejection_reason||'')+'">Rejected</span>';
+  return STATUS_PILL[c.status]||esc(c.status);
+}
+
 function renderChanges(list,total){
   var body=document.getElementById('cr-body');
   var n=(total!=null?total:list.length);
@@ -203,7 +212,7 @@ function renderChanges(list,total){
       '<td><strong>'+esc(c.title)+'</strong></td>'+
       '<td>'+esc(c.requester_name||'-')+'</td>'+
       '<td><span class="tag">'+esc(c.stage||'-')+'</span></td>'+
-      '<td>'+(STATUS_PILL[c.status]||esc(c.status))+'</td>'+
+      '<td>'+statusPill(c)+'</td>'+
       '<td>'+fmtDateTime(c.created_at)+'</td>'+
       '<td><div class="row-actions"><button class="btn sm" onclick="openEdit(\''+c.id+'\')">Update</button>'+(isSuperAdmin?'<button class="btn sm" style="color:var(--red);border-color:#fde8e8" onclick="deleteChange(\''+c.id+'\',\''+esc(c.title)+'\')">Delete</button>':'')+'</div></td>'+
     '</tr>';
