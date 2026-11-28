@@ -319,4 +319,36 @@ public class Notification implements Action {
             try { if (conn != null) conn.close(); } catch (Exception ignored) {}
         }
     }
+
+    /**
+     * Creates one notification per member of {@code groupId} (message_group_members),
+     * skipping {@code excludeUserId} (the sender, who doesn't need to be told about
+     * their own post). Used by MessageGroups.postGroupMessage. Never throws, matching
+     * {@link #emit}.
+     */
+    public static void emitToGroup(UUID groupId, String eventType, String title, String message, String linkUrl, UUID entityId, UUID excludeUserId) {
+        PoolDB pool = null;
+        Connection conn = null;
+        PreparedStatement membersStmt = null;
+        ResultSet rs = null;
+        try {
+            pool = new PoolDB();
+            conn = pool.getConnection();
+            membersStmt = conn.prepareStatement(
+                "SELECT user_id::text FROM message_group_members WHERE group_id = ? AND user_id != ?"
+            );
+            membersStmt.setObject(1, groupId);
+            membersStmt.setObject(2, excludeUserId);
+            rs = membersStmt.executeQuery();
+            while (rs.next()) {
+                emitToUser(eventType, title, message, linkUrl, entityId, UUID.fromString(rs.getString(1)));
+            }
+        } catch (Exception e) {
+            System.err.println("[Notification] emitToGroup failed for event_type=" + eventType + ": " + e.getMessage());
+        } finally {
+            try { if (rs != null) rs.close(); } catch (Exception ignored) {}
+            try { if (membersStmt != null) membersStmt.close(); } catch (Exception ignored) {}
+            try { if (conn != null) conn.close(); } catch (Exception ignored) {}
+        }
+    }
 }

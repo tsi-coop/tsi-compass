@@ -11,3 +11,17 @@
   if (teamTickets) teamTickets.style.display = '';
   if (approvals) approvals.style.display = '';
 }());
+
+// "Message Groups" is a single page shared by every shell (console and
+// self-service - see web/message-groups.html), visible to every role here
+// unconditionally (USER and SUPERVISOR both have messagegroups:WRITE).
+// Injected here rather than hand-edited into all 8 self-service pages, so
+// it stays in exactly one place.
+(function () {
+  var nav = document.querySelector('.nav');
+  if (!nav) return;
+  var link = document.createElement('a');
+  link.href = '../message-groups.html';
+  link.textContent = 'Message Groups';
+  nav.appendChild(link);
+}());

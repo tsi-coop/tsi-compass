@@ -97,6 +97,7 @@ tr:last-child td{border-bottom:none}
       <a href="platform-business-settings.html" class="subnav">Business Settings</a>
       <a href="platform-managers.html" class="subnav">Managers</a>
       <a href="platform-import.html" class="subnav">Import Data</a>
+      <a href="platform-message-groups.html" class="subnav">Message Groups</a>
       <a href="governance.html">Governance &amp; Policy</a>
       <a href="risks.html">Risk &amp; Vulnerability</a>
       <a href="controls.html">Compliance &amp; Controls</a>
@@ -251,7 +252,9 @@ var ROLE_META = {
   GRC_OFFICER: { label: 'GRC Officer',   desc: 'Manages governance, risk, controls and compliance across all GRC modules' },
   IT_STAFF:    { label: 'IT Staff',      desc: 'Manages IT operations, incidents and helpdesk; no GRC module access' },
   SUPERVISOR:  { label: 'Manager',    desc: 'Business-side manager; provisions and manages their own team of employees and approves/rejects their tickets and change requests through the self-service portal' },
-  USER:        { label: 'Employee', desc: 'Provisioned by an Admin or Manager; submits tickets/changes and completes attestations/training through the self-service portal only' }
+  USER:        { label: 'Employee', desc: 'Provisioned by an Admin or Manager; submits tickets/changes and completes attestations/training through the self-service portal only' },
+  ACCOUNTS_STAFF:         { label: 'Accounts Staff',         desc: 'Manages helpdesk tickets routed to the Accounts team only; no access to other IT Operations features' },
+  DATA_CORRECTION_STAFF:  { label: 'Data Correction Staff',  desc: 'Manages helpdesk tickets routed to the Data Correction team only; no access to other IT Operations features' }
 };
 
 // Return display label for a role key

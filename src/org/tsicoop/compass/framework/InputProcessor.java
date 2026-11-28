@@ -314,6 +314,16 @@ public class InputProcessor {
         return role;
     }
 
+    /** True when the caller's token was issued because their password had expired - see JWTUtil.generateMustChangePasswordToken. */
+    public static boolean mustChangePassword(HttpServletRequest req){
+        try {
+            JSONObject authToken = (JSONObject) req.getAttribute(InputProcessor.AUTH_TOKEN);
+            return Boolean.TRUE.equals(authToken.get("must_change_password"));
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     /** Immediately evicts a revoked/deactivated API key from both in-process caches. */
     public static void evictApiKeyCache(String apiKeyId) {
         permissionsMap.remove(apiKeyId);
@@ -366,6 +376,7 @@ public class InputProcessor {
                 tokenDetails.put("email",JWTUtil.getEmailFromToken(token));
                 tokenDetails.put("name",JWTUtil.getNameFromToken(token));
                 tokenDetails.put("role",JWTUtil.getRoleFromToken(token));
+                tokenDetails.put("must_change_password", JWTUtil.isMustChangePasswordToken(token));
             } else if (token != null) {
                 String tokenPrefix = token.length() > 12 ? token.substring(0, 12) : token;
                 String sourceIp = req.getRemoteAddr();

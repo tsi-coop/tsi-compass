@@ -75,7 +75,23 @@ public class InterceptingFilter implements Filter {
         SERVICE_MODULE_MAP.put("discovery",   "data");
         SERVICE_MODULE_MAP.put("tprm",        "risks");
         SERVICE_MODULE_MAP.put("vendorportal", "vendorportal");
+        SERVICE_MODULE_MAP.put("messagegroups", "messagegroups");
     }
+
+    // Within the "ops" service, ticket actions are gated by the "helpdesk"
+    // module instead of "operations" - so a role can be scoped to tickets
+    // only (e.g. ACCOUNTS_STAFF, DATA_CORRECTION_STAFF - see
+    // db/25_ticket_team_routing.sql) without also granting access to Change
+    // Management/Asset Inventory/Vendor Register/Software & Crypto
+    // Inventory, which share "operations". Safe for every role that predates
+    // this split (ADMIN, GRC_OFFICER, IT_STAFF, SUPERVISOR): role_permissions
+    // has always seeded 'helpdesk' at the same level as 'operations' for
+    // those four, so their effective access is unchanged.
+    private static final Set<String> OPS_HELPDESK_FUNCS = new HashSet<>(Arrays.asList(
+        "list_tickets", "add_ticket", "update_ticket", "delete_ticket", "escalate_ticket",
+        "list_ticket_attachments", "get_ticket_attachment", "list_ticket_categories",
+        "list_ticket_subcategories", "import_tickets", "list_staff"
+    ));
 
     // role:module -> permission_level, with expiry timestamp (5-minute TTL)
     private static final Map<String, String[]> PERM_CACHE = new ConcurrentHashMap<>();
@@ -404,11 +420,29 @@ public class InterceptingFilter implements Filter {
                 }
             }
 
+            // --- Forced password-change gate ---
+            // A token issued because the password had expired (see
+            // JWTUtil.generateMustChangePasswordToken) may only call
+            // change_password - everything else is blocked until a new
+            // password is set, so the rest of the app never sees a session
+            // running on an expired password.
+            if (ADMIN_URI_PATH.equalsIgnoreCase(apiCategory)
+                    && !ADMIN_NOAUTH_FUNCS.contains(func != null ? func.toLowerCase() : "")
+                    && InputProcessor.mustChangePassword(req)
+                    && !"change_password".equalsIgnoreCase(func)) {
+                OutputProcessor.errorResponse(res, HttpServletResponse.SC_FORBIDDEN, "Forbidden",
+                    "Your password has expired. Please set a new password to continue.", uri);
+                return;
+            }
+
             // --- Module-level RBAC enforcement ---
             // For authenticated admin requests that are not pre-auth funcs, check role_permissions.
             if (ADMIN_URI_PATH.equalsIgnoreCase(apiCategory)
                     && !ADMIN_NOAUTH_FUNCS.contains(func != null ? func.toLowerCase() : "")) {
-                String module = SERVICE_MODULE_MAP.get(serviceName != null ? serviceName.toLowerCase() : "");
+                boolean opsHelpdeskFunc = "ops".equalsIgnoreCase(serviceName)
+                        && func != null && OPS_HELPDESK_FUNCS.contains(func.toLowerCase());
+                String module = opsHelpdeskFunc ? "helpdesk"
+                        : SERVICE_MODULE_MAP.get(serviceName != null ? serviceName.toLowerCase() : "");
                 if (module != null) {
                     String role = InputProcessor.getRole(req);
                     if (role != null) {

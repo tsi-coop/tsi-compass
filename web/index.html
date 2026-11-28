@@ -96,7 +96,12 @@ function handleLogin(event) {
   })
   .then(function(r) { return r.json().then(function(data) { return { status: r.status, body: data }; }); })
   .then(function(res) {
-    if (res.status === 200 && res.body.success) {
+    if (res.status === 200 && res.body.success && res.body.password_expired) {
+      // Restricted token: good for change_password only, nothing else - see
+      // InterceptingFilter's forced password-change gate.
+      localStorage.setItem('token', res.body.token);
+      window.location.href = 'change-password.html';
+    } else if (res.status === 200 && res.body.success) {
       localStorage.setItem('token',       res.body.token);
       localStorage.setItem('username',    res.body.username);
       localStorage.setItem('role',        res.body.role);

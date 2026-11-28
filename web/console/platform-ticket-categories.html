@@ -46,6 +46,8 @@ tbody tr:last-child td{border-bottom:none}
 .form-row label{font-size:11px;font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
 .form-row input{height:36px;border:1px solid var(--line);border-radius:6px;font-size:13px;padding:0 10px;color:var(--ink);background:#fff;font-family:inherit;width:100%}
 .form-row input:focus{outline:none;border-color:var(--teal)}
+.form-row select{height:36px;border:1px solid var(--line);border-radius:6px;font-size:13px;padding:0 10px;color:var(--ink);background:#fff;font-family:inherit;width:100%}
+.form-row select:focus{outline:none;border-color:var(--teal)}
 .form-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}
 .toast{position:fixed;bottom:24px;right:24px;background:var(--teal);color:#fff;padding:12px 20px;border-radius:8px;font-size:13px;font-weight:700;z-index:200;display:none}
 .mobilebar{display:none;background:#fff;border-bottom:1px solid var(--line);padding:12px 18px;align-items:center;justify-content:space-between}
@@ -69,6 +71,7 @@ tbody tr:last-child td{border-bottom:none}
       <a href="platform-business-settings.html" class="subnav">Business Settings</a>
       <a href="platform-managers.html" class="subnav">Managers</a>
       <a href="platform-import.html" class="subnav">Import Data</a>
+      <a href="platform-message-groups.html" class="subnav">Message Groups</a>
       <a href="governance.html">Governance &amp; Policy</a>
       <a href="risks.html">Risk &amp; Vulnerability</a>
       <a href="controls.html">Compliance &amp; Controls</a>
@@ -113,6 +116,7 @@ tbody tr:last-child td{border-bottom:none}
           <thead>
             <tr>
               <th>Name</th>
+              <th>Team</th>
               <th>Status</th>
               <th>Subcategories</th>
               <th>Created</th>
@@ -120,7 +124,7 @@ tbody tr:last-child td{border-bottom:none}
             </tr>
           </thead>
           <tbody id="cat-tbody">
-            <tr><td colspan="5" style="text-align:center;color:var(--muted);padding:32px">Loading…</td></tr>
+            <tr><td colspan="6" style="text-align:center;color:var(--muted);padding:32px">Loading…</td></tr>
           </tbody>
         </table>
       </div>
@@ -139,6 +143,14 @@ tbody tr:last-child td{border-bottom:none}
       <div class="form-row">
         <label>Category Name <span style="color:var(--red)">*</span></label>
         <input id="add-name" type="text" placeholder="e.g. Network, Hardware, Access Request" required>
+      </div>
+      <div class="form-row">
+        <label>Team</label>
+        <select id="add-owning-team">
+          <option value="IT">IT</option>
+          <option value="ACCOUNTS">Accounts</option>
+          <option value="DATA_CORRECTION">Data Correction</option>
+        </select>
       </div>
       <div class="form-actions">
         <button type="button" class="btn" onclick="closeModal('modal-add')">Cancel</button>
@@ -160,6 +172,14 @@ tbody tr:last-child td{border-bottom:none}
       <div class="form-row">
         <label>Category Name <span style="color:var(--red)">*</span></label>
         <input id="rename-name" type="text" required>
+      </div>
+      <div class="form-row">
+        <label>Team</label>
+        <select id="rename-owning-team">
+          <option value="IT">IT</option>
+          <option value="ACCOUNTS">Accounts</option>
+          <option value="DATA_CORRECTION">Data Correction</option>
+        </select>
       </div>
       <div class="form-actions">
         <button type="button" class="btn" onclick="closeModal('modal-rename')">Cancel</button>
@@ -274,7 +294,7 @@ function loadCategories() {
     var tbody = document.getElementById('cat-tbody');
     if (!tbody) return;
     if (err || !d || !d.categories) {
-      tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:32px">Failed to load categories</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:32px">Failed to load categories</td></tr>';
       return;
     }
     state.categories = d.categories;
@@ -293,9 +313,10 @@ function renderCategories() {
   var tbody = document.getElementById('cat-tbody');
   if (!tbody) return;
   if (!state.categories.length) {
-    tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:32px">No categories defined yet.' + (isAdmin ? ' Click <strong>+ Add Category</strong> to create one.' : '') + '</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:32px">No categories defined yet.' + (isAdmin ? ' Click <strong>+ Add Category</strong> to create one.' : '') + '</td></tr>';
     return;
   }
+  var TEAM_LABEL = { IT: 'IT', ACCOUNTS: 'Accounts', DATA_CORRECTION: 'Data Correction' };
   tbody.innerHTML = state.categories.map(function(c) {
     var statusPill = c.is_active ? '<span class="pill good">Active</span>' : '<span class="pill neu">Inactive</span>';
     var subcats = state.subcategories.filter(function(s){ return s.category_id === c.id; });
@@ -310,6 +331,7 @@ function renderCategories() {
       : '';
     return '<tr>' +
       '<td><strong>' + esc(c.name) + '</strong></td>' +
+      '<td><span class="pill info">' + esc(TEAM_LABEL[c.owning_team] || c.owning_team || 'IT') + '</span></td>' +
       '<td>' + statusPill + '</td>' +
       '<td>' + subcatCell + '</td>' +
       '<td>' + fmtDate(c.created_at) + '</td>' +
@@ -320,6 +342,7 @@ function renderCategories() {
 
 function openAdd() {
   document.getElementById('add-name').value = '';
+  document.getElementById('add-owning-team').value = 'IT';
   document.getElementById('modal-add').classList.add('open');
 }
 
@@ -331,9 +354,10 @@ function submitAdd(e) {
   e.preventDefault();
   var name = document.getElementById('add-name').value.trim();
   if (!name) return;
+  var owningTeam = document.getElementById('add-owning-team').value;
   var btn = document.getElementById('add-submit-btn');
   btn.disabled = true; btn.textContent = 'Adding…';
-  api('add_ticket_category', { name: name }, function(err) {
+  api('add_ticket_category', { name: name, owning_team: owningTeam }, function(err) {
     btn.disabled = false; btn.textContent = 'Add Category';
     if (err) { showToast('Error: ' + err, true); return; }
     closeModal('modal-add');
@@ -347,6 +371,7 @@ function openRename(id) {
   if (!c) return;
   document.getElementById('rename-id').value = c.id;
   document.getElementById('rename-name').value = c.name;
+  document.getElementById('rename-owning-team').value = c.owning_team || 'IT';
   document.getElementById('modal-rename').classList.add('open');
 }
 
@@ -355,9 +380,10 @@ function submitRename(e) {
   var id = document.getElementById('rename-id').value;
   var name = document.getElementById('rename-name').value.trim();
   if (!name) return;
+  var owningTeam = document.getElementById('rename-owning-team').value;
   var btn = document.getElementById('rename-submit-btn');
   btn.disabled = true; btn.textContent = 'Saving…';
-  api('update_ticket_category', { id: id, name: name }, function(err) {
+  api('update_ticket_category', { id: id, name: name, owning_team: owningTeam }, function(err) {
     btn.disabled = false; btn.textContent = 'Save';
     if (err) { showToast('Error: ' + err, true); return; }
     closeModal('modal-rename');

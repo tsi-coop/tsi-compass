@@ -18,6 +18,7 @@
     'platform-apikeys.html':      'platform',
     'platform-ticket-categories.html': 'platform',
     'platform-business-settings.html': 'platform',
+    'platform-message-groups.html': 'platform',
     'governance.html':            'governance',
     'governance-policies.html':   'governance',
     'governance-committees.html': 'governance',
@@ -72,4 +73,19 @@
       link.style.display = 'none';
     }
   });
+}());
+
+// "Message Groups" is a single page shared by every shell (console and
+// self-service - see web/message-groups.html), visible to every console
+// role unconditionally (nobody with console access has
+// messagegroups:NONE - see db/26_message_groups.sql). Injected here rather
+// than hand-edited into every console page, so it stays in exactly one
+// place.
+(function () {
+  var nav = document.querySelector('.nav');
+  if (!nav) return;
+  var link = document.createElement('a');
+  link.href = '../message-groups.html';
+  link.textContent = 'Message Groups';
+  nav.appendChild(link);
 }());

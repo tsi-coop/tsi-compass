@@ -22,6 +22,17 @@ import java.util.UUID;
 
 public class Operations implements Action {
 
+    // Which team's ticket queue a staff role sees, via their category's
+    // ticket_categories.owning_team (db/25_ticket_team_routing.sql).
+    // GRC_OFFICER is deliberately absent - a compliance oversight role,
+    // team-unrestricted (sees every team's approved tickets), same as today.
+    private static final java.util.Map<String, String> STAFF_ROLE_TEAM = new java.util.HashMap<>();
+    static {
+        STAFF_ROLE_TEAM.put("IT_STAFF", "IT");
+        STAFF_ROLE_TEAM.put("ACCOUNTS_STAFF", "ACCOUNTS");
+        STAFF_ROLE_TEAM.put("DATA_CORRECTION_STAFF", "DATA_CORRECTION");
+    }
+
     @Override
     public void post(HttpServletRequest req, HttpServletResponse res) {
         try {
@@ -46,7 +57,7 @@ public class Operations implements Action {
                 case "add_ticket":         addTicket(req, res, input);                            break;
                 case "update_ticket":      updateTicket(req, res, input);                         break;
                 case "escalate_ticket":    escalateTicket(req, res, input);                       break;
-                case "list_staff":         OutputProcessor.send(res, 200, listStaff());           break;
+                case "list_staff":         OutputProcessor.send(res, 200, listStaff(role));       break;
                 case "list_ticket_categories": OutputProcessor.send(res, 200, listTicketCategories()); break;
                 case "list_ticket_subcategories": OutputProcessor.send(res, 200, listTicketSubcategories(input)); break;
                 case "list_asset_categories": OutputProcessor.send(res, 200, listAssetCategories()); break;
@@ -133,8 +144,10 @@ public class Operations implements Action {
         if (!isBlank(stage))  where.append(" AND cr.stage=?");
         if (!isBlank(search)) where.append(" AND (cr.title ILIKE ? OR cr.description ILIKE ?)");
         // Change requests awaiting Supervisor approval are invisible to IT/GRC
-        // queues entirely (not present-but-locked) until a Supervisor approves them.
-        if ("IT_STAFF".equals(role) || "GRC_OFFICER".equals(role)) where.append(" AND cr.approval_status != 'PENDING'");
+        // queues entirely (not present-but-locked) until a Supervisor approves
+        // them. Must be an explicit allow-list, not "!= PENDING" - REJECTED is
+        // also != PENDING and must stay out of the IT/GRC queue too.
+        if ("IT_STAFF".equals(role) || "GRC_OFFICER".equals(role)) where.append(" AND cr.approval_status IN ('APPROVED','NOT_REQUIRED')");
 
         PoolDB pool = null; Connection conn = null; PreparedStatement p = null; ResultSet rs = null;
         JSONArray list = new JSONArray();
@@ -156,6 +169,8 @@ public class Operations implements Action {
             String dataSql =
                 "SELECT cr.id::text, cr.title, cr.description, cr.stage, cr.status, " +
                 "TO_CHAR(cr.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at, " +
+                "TO_CHAR(cr.approved_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS approved_at, " +
+                "cr.approval_status, cr.rejection_reason, " +
                 "req.username AS requester_name, apr.username AS approver_name " +
                 "FROM change_requests cr " +
                 "LEFT JOIN users req ON req.id = cr.requester_id " +
@@ -175,6 +190,9 @@ public class Operations implements Action {
                 cr.put("stage",          rs.getString("stage"));
                 cr.put("status",         rs.getString("status"));
                 cr.put("created_at",     rs.getString("created_at"));
+                cr.put("approved_at",    rs.getString("approved_at"));
+                cr.put("approval_status", rs.getString("approval_status"));
+                cr.put("rejection_reason", rs.getString("rejection_reason"));
                 cr.put("requester_name", rs.getString("requester_name"));
                 cr.put("approver_name",  rs.getString("approver_name"));
                 list.add(cr);
@@ -563,9 +581,13 @@ public class Operations implements Action {
         if (!isBlank(createdTo))   where.append(" AND ht.created_at < (?::date + interval '1 day')");
         if (!isBlank(closedFrom))  where.append(" AND ht.closed_at >= ?::date");
         if (!isBlank(closedTo))    where.append(" AND ht.closed_at < (?::date + interval '1 day')");
-        // Tickets awaiting Supervisor approval are invisible to IT/GRC queues
-        // entirely (not present-but-locked) until a Supervisor approves them.
-        if ("IT_STAFF".equals(role) || "GRC_OFFICER".equals(role)) where.append(" AND ht.approval_status != 'PENDING'");
+        // Tickets awaiting Supervisor approval are invisible to IT/GRC/team
+        // queues entirely (not present-but-locked) until a Supervisor
+        // approves them. Must be an explicit allow-list, not "!= PENDING" -
+        // REJECTED is also != PENDING and must stay out of these queues too.
+        String teamFilter = STAFF_ROLE_TEAM.get(role);
+        if (teamFilter != null || "GRC_OFFICER".equals(role)) where.append(" AND ht.approval_status IN ('APPROVED','NOT_REQUIRED')");
+        if (teamFilter != null) where.append(" AND tc.owning_team = ?");
 
         PoolDB pool = null; Connection conn = null; PreparedStatement p = null; ResultSet rs = null;
         JSONArray list = new JSONArray();
@@ -574,7 +596,8 @@ public class Operations implements Action {
             pool = new PoolDB(); conn = pool.getConnection();
 
             if (!export) {
-                String countSql = "SELECT COUNT(*) FROM helpdesk_tickets ht LEFT JOIN users cb ON cb.id = ht.created_by" + where;
+                String countSql = "SELECT COUNT(*) FROM helpdesk_tickets ht LEFT JOIN users cb ON cb.id = ht.created_by " +
+                    "LEFT JOIN ticket_categories tc ON tc.id = ht.category_id" + where;
                 p = conn.prepareStatement(countSql);
                 int idx = 1;
                 if (!isBlank(status))      p.setString(idx++, status);
@@ -585,6 +608,7 @@ public class Operations implements Action {
                 if (!isBlank(createdTo))   p.setString(idx++, createdTo);
                 if (!isBlank(closedFrom))  p.setString(idx++, closedFrom);
                 if (!isBlank(closedTo))    p.setString(idx++, closedTo);
+                if (teamFilter != null)   p.setString(idx++, teamFilter);
                 rs = p.executeQuery();
                 if (rs.next()) total = rs.getLong(1);
                 try { pool.cleanup(rs, p, null); } catch (Exception ignored) {}
@@ -595,8 +619,10 @@ public class Operations implements Action {
                 "SELECT ht.id::text, ht.title, ht.description, ht.status, ht.priority, " +
                 "TO_CHAR(ht.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at, " +
                 "TO_CHAR(ht.closed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS closed_at, " +
+                "TO_CHAR(ht.approved_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS approved_at, " +
+                "ht.approval_status, ht.rejection_reason, " +
                 "a.name AS asset_name, cb.username AS created_by_name, at.username AS assigned_to_name, ht.assigned_to::text, " +
-                "tc.id::text AS category_id, tc.name AS category_name, " +
+                "tc.id::text AS category_id, tc.name AS category_name, tc.owning_team, " +
                 "tsc.id::text AS subcategory_id, tsc.name AS subcategory_name, " +
                 "ht.resolution_notes, " +
                 "inc.id::text AS incident_id " +
@@ -618,6 +644,7 @@ public class Operations implements Action {
             if (!isBlank(createdTo))   p.setString(idx++, createdTo);
             if (!isBlank(closedFrom))  p.setString(idx++, closedFrom);
             if (!isBlank(closedTo))    p.setString(idx++, closedTo);
+            if (teamFilter != null)   p.setString(idx++, teamFilter);
             if (!export) { p.setLong(idx++, limit); p.setLong(idx++, offset); }
             rs = p.executeQuery();
             while (rs.next()) {
@@ -629,12 +656,16 @@ public class Operations implements Action {
                 t.put("priority",         rs.getString("priority"));
                 t.put("created_at",       rs.getString("created_at"));
                 t.put("closed_at",        rs.getString("closed_at"));
+                t.put("approved_at",      rs.getString("approved_at"));
+                t.put("approval_status",  rs.getString("approval_status"));
+                t.put("rejection_reason", rs.getString("rejection_reason"));
                 t.put("asset_name",       rs.getString("asset_name"));
                 t.put("created_by_name",  rs.getString("created_by_name"));
                 t.put("assigned_to_name", rs.getString("assigned_to_name"));
                 t.put("assigned_to",      rs.getString("assigned_to"));
                 t.put("category_id",      rs.getString("category_id"));
                 t.put("category_name",    rs.getString("category_name"));
+                t.put("owning_team",      rs.getString("owning_team"));
                 t.put("subcategory_id",   rs.getString("subcategory_id"));
                 t.put("subcategory_name", rs.getString("subcategory_name"));
                 t.put("resolution_notes", rs.getString("resolution_notes"));
@@ -820,9 +851,9 @@ public class Operations implements Action {
         JSONArray categories = new JSONArray();
         try {
             pool = new PoolDB(); conn = pool.getConnection();
-            p = conn.prepareStatement("SELECT id::text, name FROM ticket_categories WHERE is_active = TRUE ORDER BY name");
+            p = conn.prepareStatement("SELECT id::text, name, owning_team FROM ticket_categories WHERE is_active = TRUE ORDER BY name");
             rs = p.executeQuery();
-            while (rs.next()) { JSONObject c=new JSONObject(); c.put("id",rs.getString(1)); c.put("name",rs.getString(2)); categories.add(c); }
+            while (rs.next()) { JSONObject c=new JSONObject(); c.put("id",rs.getString(1)); c.put("name",rs.getString(2)); c.put("owning_team",rs.getString(3)); categories.add(c); }
         } finally { if (pool != null) try { pool.cleanup(rs, p, conn); } catch(Exception i){} }
         JSONObject result = new JSONObject(); result.put("success", true); result.put("categories", categories); return result;
     }
@@ -858,12 +889,25 @@ public class Operations implements Action {
     }
 
     @SuppressWarnings("unchecked")
-    private JSONObject listStaff() throws Exception {
+    private JSONObject listStaff(String callerRole) throws Exception {
+        // Used for both the ticket "Assigned To" dropdown and the asset
+        // "Owner" dropdown. ACCOUNTS_STAFF/DATA_CORRECTION_STAFF only use
+        // this for ticket assignment within their own team (they have no
+        // access to assets at all - operations:NONE), so they see their own
+        // team's staff only, not IT's. Every other caller (IT asset owners,
+        // IT ticket assignees) keeps the original IT_STAFF/GRC_OFFICER/ADMIN
+        // list unchanged.
+        String teamRole = STAFF_ROLE_TEAM.containsKey(callerRole) && !"IT_STAFF".equals(callerRole) ? callerRole : null;
         PoolDB pool = null; Connection conn = null; PreparedStatement p = null; ResultSet rs = null;
         JSONArray staff = new JSONArray();
         try {
             pool = new PoolDB(); conn = pool.getConnection();
-            p = conn.prepareStatement("SELECT id::text, username FROM users WHERE status='ACTIVE' AND role IN ('IT_STAFF','GRC_OFFICER','ADMIN') ORDER BY username");
+            if (teamRole != null) {
+                p = conn.prepareStatement("SELECT id::text, username FROM users WHERE status='ACTIVE' AND role = ? ORDER BY username");
+                p.setString(1, teamRole);
+            } else {
+                p = conn.prepareStatement("SELECT id::text, username FROM users WHERE status='ACTIVE' AND role IN ('IT_STAFF','GRC_OFFICER','ADMIN') ORDER BY username");
+            }
             rs = p.executeQuery();
             while (rs.next()) { JSONObject s=new JSONObject(); s.put("id",rs.getString(1)); s.put("username",rs.getString(2)); staff.add(s); }
         } finally { if (pool != null) try { pool.cleanup(rs, p, conn); } catch(Exception i){} }

@@ -16,10 +16,12 @@ public class JWTUtil {
 
     private static final long EXPIRATION_TIME = 864000000L;          // 10 days — admin sessions
     private static final long SYNC_TOKEN_EXPIRY = 31536000000L;      // 365 days — wallet sync tokens
+    private static final long MUST_CHANGE_PASSWORD_TOKEN_EXPIRY = 900000L; // 15 minutes — just enough to set a new password
     private static final Key SECRET_KEY = loadSecretKey();
 
     private static final String CLAIM_TYPE  = "type";
     private static final String TYPE_SYNC   = "SYNC";
+    private static final String TYPE_MUST_CHANGE_PASSWORD = "MUST_CHANGE_PASSWORD";
 
     private static Key loadSecretKey() {
         String secret = System.getenv("JWT_SECRET");
@@ -46,6 +48,20 @@ public class JWTUtil {
         claims.put("name", username);
         claims.put("role", role);
         return createToken(claims, email, EXPIRATION_TIME);
+    }
+
+    /**
+     * Issued at login instead of a normal session token when the password
+     * has expired (business_settings.password_expiry_days). Short-lived and
+     * restricted by InterceptingFilter to the change_password function only -
+     * see isMustChangePasswordToken.
+     */
+    public static String generateMustChangePasswordToken(String email, String username, String role) {
+        Map<String, String> claims = new HashMap<>();
+        claims.put("name", username);
+        claims.put("role", role);
+        claims.put(CLAIM_TYPE, TYPE_MUST_CHANGE_PASSWORD);
+        return createToken(claims, email, MUST_CHANGE_PASSWORD_TOKEN_EXPIRY);
     }
 
     /**
@@ -87,6 +103,20 @@ public class JWTUtil {
             String jti = claims.getId();
             if (jti != null && TokenBlocklist.isRevoked(jti)) return false;
             return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /**
+     * True for a restricted token issued because the password has expired
+     * (generateMustChangePasswordToken). Checked by InterceptingFilter to
+     * block every function except change_password until a new password is
+     * set.
+     */
+    public static boolean isMustChangePasswordToken(String token) {
+        try {
+            return TYPE_MUST_CHANGE_PASSWORD.equals(parseClaims(token).get(CLAIM_TYPE));
         } catch (Exception e) {
             return false;
         }

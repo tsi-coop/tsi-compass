@@ -176,6 +176,14 @@ function statusPill(row, defaultPill) {
   return defaultPill;
 }
 
+// Extra detail row with when a Manager decision was made - '' when no
+// approval was ever required, or it's still pending (nothing to show yet).
+function approvalTimeField(row) {
+  if (row.approval_status === 'APPROVED') return detailField('Approved', fmtDateTime(row.approved_at));
+  if (row.approval_status === 'REJECTED') return detailField('Rejected', fmtDateTime(row.approved_at));
+  return '';
+}
+
 function buildPageList(current, total) {
   if (total <= 7) { var arr = []; for (var i = 1; i <= total; i++) arr.push(i); return arr; }
   var set = [1, total, current];
@@ -289,7 +297,8 @@ function openTicketDetail(id) {
     detailField('Category', esc(t.category_name || '-')) +
     detailField('Subcategory', esc(t.subcategory_name || '-')) +
     detailField('Priority', '<span class="tag">' + esc(t.priority) + '</span>') +
-    detailField('Submitted', fmtDateTime(t.created_at));
+    detailField('Submitted', fmtDateTime(t.created_at)) +
+    approvalTimeField(t);
   document.getElementById('detail-description').textContent = t.description || '-';
   var resolutionWrap = document.getElementById('detail-resolution-wrap');
   if (t.resolution_notes) {
@@ -314,7 +323,8 @@ function openChangeDetail(id) {
   document.getElementById('detail-fields').innerHTML =
     detailField('Status', statusPill(c, CHANGE_PILL[c.status] || esc(c.status))) +
     detailField('Stage', '<span class="tag">' + esc(c.stage || '-') + '</span>') +
-    detailField('Submitted', fmtDateTime(c.created_at));
+    detailField('Submitted', fmtDateTime(c.created_at)) +
+    approvalTimeField(c);
   document.getElementById('detail-description').textContent = c.description || '-';
   document.getElementById('detail-resolution-wrap').style.display = 'none';
   var rejectEl = document.getElementById('detail-reject');

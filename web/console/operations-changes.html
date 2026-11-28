@@ -138,6 +138,7 @@ td{padding:11px 14px;font-size:13px;border-bottom:1px solid #f0f4f8;vertical-ali
     <div class="detail-grid">
       <div class="detail-field"><label>Requested By</label><div id="edit-requester">-</div></div>
       <div class="detail-field"><label>Submitted</label><div id="edit-submitted">-</div></div>
+      <div class="detail-field" id="edit-approval-row" style="display:none"><label>Approval</label><div id="edit-approval-info">-</div></div>
     </div>
     <div class="detail-desc"><label>Description</label><div id="edit-description">-</div></div>
     <div class="form-row" style="margin-top:16px"><label>Title</label><input id="edit-title"></div>
@@ -285,6 +286,11 @@ function openEdit(id){
   document.getElementById('edit-id').value=c.id;
   document.getElementById('edit-requester').textContent=c.requester_name||'-';
   document.getElementById('edit-submitted').textContent=fmtDateTime(c.created_at);
+  var apRow=document.getElementById('edit-approval-row'),apInfo=document.getElementById('edit-approval-info');
+  if(c.approval_status==='APPROVED'){apRow.style.display='';apInfo.innerHTML='<span class="pill good">Approved</span> '+fmtDateTime(c.approved_at);}
+  else if(c.approval_status==='REJECTED'){apRow.style.display='';apInfo.innerHTML='<span class="pill risk">Rejected</span> '+fmtDateTime(c.approved_at)+(c.rejection_reason?' — '+esc(c.rejection_reason):'');}
+  else if(c.approval_status==='PENDING'){apRow.style.display='';apInfo.innerHTML='<span class="pill watch">Pending approval</span>';}
+  else{apRow.style.display='none';}
   document.getElementById('edit-description').textContent=c.description||'-';
   document.getElementById('edit-title').value=c.title||'';
   setSelect('edit-stage',c.stage);setSelect('edit-status',c.status);

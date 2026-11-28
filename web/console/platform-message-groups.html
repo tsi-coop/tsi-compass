@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TSI Compass – Message Groups</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&display=swap');
+:root{--ink:#172033;--muted:#607086;--line:#d9e2ec;--wash:#f3f7f8;--teal:#006a67;--blue:#2457a6;--amber:#b7791f;--green:#27794f;--red:#b42318}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;font-family:Inter,ui-sans-serif,system-ui,sans-serif;color:var(--ink);background:var(--wash)}a{color:inherit;text-decoration:none}
+.app{display:grid;grid-template-columns:260px 1fr;min-height:100vh}
+.side{background:#fff;border-right:1px solid var(--line);padding:22px;display:flex;flex-direction:column;gap:20px;position:sticky;top:0;height:100vh;overflow-y:auto}
+.brand{display:flex;align-items:center;gap:12px;font-size:18px;font-weight:800}.mark{width:36px;height:36px;border-radius:8px;background:var(--teal);color:#fff;display:grid;place-items:center;font-weight:900;font-size:13px;flex-shrink:0}
+.nav{display:grid;gap:2px}.nav a{padding:9px 12px;border-radius:6px;color:var(--muted);font-size:13px;font-weight:600}
+.nav a:hover,.nav a.active{background:#eaf5f3;color:var(--teal);font-weight:700}
+.nav a.subnav{padding:6px 10px 6px 28px;font-size:12px;font-weight:600}
+.nav a.subnav.active,.nav a.subnav:hover{background:#eaf5f3;color:var(--teal);font-weight:700}
+.side-foot{margin-top:auto;border-top:1px solid var(--line);padding-top:14px}
+.main{padding:32px}
+.page-header{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;margin-bottom:28px}
+.eyebrow{color:var(--teal);font-size:11px;font-weight:900;text-transform:uppercase;letter-spacing:.14em;margin-bottom:6px}
+h1{font-size:26px;line-height:1.2;margin:0 0 4px;font-weight:900}.subtitle{color:var(--muted);font-size:13.5px;line-height:1.6;margin:0}
+.btn{height:34px;padding:0 16px;border-radius:6px;border:1px solid var(--line);background:#fff;color:var(--ink);font-size:13px;font-weight:700;cursor:pointer}
+.btn:hover{border-color:#b2d8d7;color:var(--teal)}
+.btn.primary{background:var(--teal);color:#fff;border-color:var(--teal)}
+.btn.primary:hover{background:#005350;border-color:#005350}
+.btn.danger{color:var(--red);border-color:#fde8e8;background:#fef2f2}
+.btn.danger:hover{background:#fde8e8}
+.btn.sm{height:28px;padding:0 12px;font-size:12px}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.card{background:#fff;border:1px solid var(--line);border-radius:10px;padding:20px}
+.pill{display:inline-flex;align-items:center;border-radius:999px;padding:3px 10px;font-size:11px;font-weight:800;white-space:nowrap}
+.good{background:#eaf7ef;color:var(--green)}.neu{background:#f1f5f9;color:#64748b}.info{background:#edf2ff;color:var(--blue)}
+table{width:100%;border-collapse:collapse}
+th{text-align:left;color:var(--muted);font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.08em;padding:10px 12px;border-bottom:1px solid var(--line)}
+td{padding:12px;border-bottom:1px solid #edf2f6;font-size:13px;color:#334155;vertical-align:middle}
+tbody tr:last-child td{border-bottom:none}
+.row-actions{display:flex;gap:6px}
+.modal-overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:100;align-items:center;justify-content:center}
+.modal-overlay.open{display:flex}
+.modal-box{background:#fff;border-radius:12px;padding:28px;width:100%;max-width:440px;box-shadow:0 20px 60px rgba(0,0,0,.18)}
+.modal-box.wide{max-width:560px}
+.modal-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:20px}
+.modal-head h2{margin:0;font-size:18px;font-weight:900}
+.modal-close{background:none;border:none;font-size:18px;cursor:pointer;color:var(--muted);padding:0;line-height:1}
+.modal-close:hover{color:var(--ink)}
+.form-row{display:grid;gap:5px;margin-bottom:14px}
+.form-row label{font-size:11px;font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+.form-row input{height:36px;border:1px solid var(--line);border-radius:6px;font-size:13px;padding:0 10px;color:var(--ink);background:#fff;font-family:inherit;width:100%}
+.form-row input:focus{outline:none;border-color:var(--teal)}
+.form-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}
+.toast{position:fixed;bottom:24px;right:24px;background:var(--teal);color:#fff;padding:12px 20px;border-radius:8px;font-size:13px;font-weight:700;z-index:200;display:none}
+.mobilebar{display:none;background:#fff;border-bottom:1px solid var(--line);padding:12px 18px;align-items:center;justify-content:space-between}
+.member-row{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid #f0f4f8;font-size:13px}
+.member-list{max-height:220px;overflow-y:auto;margin-bottom:16px}
+@media(max-width:980px){.app{grid-template-columns:1fr}.side{display:none}.mobilebar{display:flex}.main{padding:20px}.page-header{display:block}}
+</style>
+</head>
+<body>
+<header class="mobilebar"><a class="brand" href="../index.html"><span class="mark">TC</span><span>TSI Compass</span></a></header>
+<div class="app">
+  <aside class="side">
+    <a class="brand" href="../index.html"><span class="mark">TC</span><span>TSI Compass</span></a>
+    <nav class="nav">
+      <a href="dashboard.html">Executive Dashboard</a>
+      <a href="platform.html" class="active">Platform &amp; Access</a>
+      <a href="platform-users.html" class="subnav">User Management</a>
+      <a href="platform-roles.html" class="subnav">Roles &amp; Permissions</a>
+      <a href="platform-audit.html" class="subnav">Audit Trail</a>
+      <a href="platform-apikeys.html" class="subnav">API Keys</a>
+      <a href="platform-ticket-categories.html" class="subnav">Ticket Categories</a>
+      <a href="platform-asset-categories.html" class="subnav">Asset Categories</a>
+      <a href="platform-business-settings.html" class="subnav">Business Settings</a>
+      <a href="platform-managers.html" class="subnav">Managers</a>
+      <a href="platform-import.html" class="subnav">Import Data</a>
+      <a href="platform-message-groups.html" class="subnav active">Message Groups</a>
+      <a href="governance.html">Governance &amp; Policy</a>
+      <a href="risks.html">Risk &amp; Vulnerability</a>
+      <a href="controls.html">Compliance &amp; Controls</a>
+      <a href="evidence.html">Audit &amp; Evidence</a>
+      <a href="operations.html">IT Operations</a>
+      <a href="data-governance.html">Data Governance</a>
+      <a href="incidents.html">Incidents &amp; Awareness</a>
+      <a href="reports.html">Reports &amp; Exports</a>
+    </nav>
+    <div class="side-foot">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px">
+        <div id="user-avatar" style="width:32px;height:32px;border-radius:50%;background:var(--teal);color:#fff;display:grid;place-items:center;font-weight:900;font-size:12px;flex-shrink:0">DA</div>
+        <div style="min-width:0;flex:1">
+          <div id="user-name" style="font-size:13px;font-weight:700;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Demo Administrator</div>
+          <div id="user-role" style="font-size:11px;color:var(--muted)">Admin</div>
+        </div>
+      </div>
+      <a href="../index.html" onclick="localStorage.clear();return true;" style="display:flex;align-items:center;gap:6px;padding:8px 12px;border-radius:6px;color:#b42318;font-size:12px;font-weight:700;border:1px solid #fde8e8;background:#fef2f2;text-decoration:none">
+        <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>Sign Out
+      </a>
+    </div>
+  </aside>
+
+  <main class="main">
+    <div class="page-header">
+      <div>
+        <div class="eyebrow">Platform &amp; Access</div>
+        <h1>Message Groups</h1>
+        <p class="subtitle">Define named groups of specific users (not roles) who share a message thread - see <a href="../message-groups.html" style="color:var(--teal);font-weight:700">Message Groups</a> for the thread itself. "All Group" is automatic: every user is a member and membership can't be changed.</p>
+      </div>
+      <div><button class="btn primary" onclick="openAdd()">+ Add Group</button></div>
+    </div>
+
+    <div class="card">
+      <div style="overflow-x:auto">
+        <table>
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Members</th>
+              <th>Status</th>
+              <th>Created</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="group-tbody">
+            <tr><td colspan="5" style="text-align:center;color:var(--muted);padding:32px">Loading…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- Add modal -->
+<div id="modal-add" class="modal-overlay" onclick="if(event.target===this)closeModal('modal-add')">
+  <div class="modal-box">
+    <div class="modal-head"><h2>Add Group</h2><button class="modal-close" onclick="closeModal('modal-add')">&#x2715;</button></div>
+    <form id="form-add" onsubmit="submitAdd(event)">
+      <div class="form-row">
+        <label>Group Name <span style="color:var(--red)">*</span></label>
+        <input id="add-name" type="text" placeholder="e.g. Coimbatore Group, TN Group" required>
+      </div>
+      <div class="form-actions">
+        <button type="button" class="btn" onclick="closeModal('modal-add')">Cancel</button>
+        <button type="submit" class="btn primary" id="add-submit-btn">Add Group</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Rename modal -->
+<div id="modal-rename" class="modal-overlay" onclick="if(event.target===this)closeModal('modal-rename')">
+  <div class="modal-box">
+    <div class="modal-head"><h2>Rename Group</h2><button class="modal-close" onclick="closeModal('modal-rename')">&#x2715;</button></div>
+    <form id="form-rename" onsubmit="submitRename(event)">
+      <input type="hidden" id="rename-id">
+      <div class="form-row">
+        <label>Group Name <span style="color:var(--red)">*</span></label>
+        <input id="rename-name" type="text" required>
+      </div>
+      <div class="form-actions">
+        <button type="button" class="btn" onclick="closeModal('modal-rename')">Cancel</button>
+        <button type="submit" class="btn primary" id="rename-submit-btn">Save</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Members modal -->
+<div id="modal-members" class="modal-overlay" onclick="if(event.target===this)closeModal('modal-members')">
+  <div class="modal-box wide">
+    <div class="modal-head"><h2>Members - <span id="members-group-name">-</span></h2><button class="modal-close" onclick="closeModal('modal-members')">&#x2715;</button></div>
+    <input type="hidden" id="members-group-id">
+    <div class="member-list" id="current-members"><div style="color:var(--muted);font-size:13px;padding:8px 0">Loading…</div></div>
+    <div class="form-row">
+      <label>Add a user</label>
+      <input id="member-search" type="text" placeholder="Search by name or email…" oninput="searchUsers()">
+    </div>
+    <div class="member-list" id="search-results"></div>
+    <div class="form-actions">
+      <button type="button" class="btn" onclick="closeModal('modal-members')">Done</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+<script src="rbac.js"></script>
+<script src="notifications.js"></script>
+<script>
+var TOKEN = localStorage.getItem('token');
+if (!TOKEN) { window.location.replace('../index.html'); }
+
+var ROLE = localStorage.getItem('role') || '';
+var isAdmin = ROLE === 'ADMIN';
+var state = { groups: [] };
+
+(function() {
+  var n = localStorage.getItem('username') || '';
+  var r = localStorage.getItem('role') || '';
+  var av = document.getElementById('user-avatar');
+  var nm = document.getElementById('user-name');
+  var ro = document.getElementById('user-role');
+  if (nm) nm.textContent = n || 'Demo Administrator';
+  if (ro) ro.textContent = r || 'Admin';
+  if (av) { var i = (n||'DA').trim().split(/\s+/).map(function(w){return w[0];}).join('').slice(0,2).toUpperCase(); av.textContent = i||'U'; }
+  if (!isAdmin) { window.location.replace('dashboard.html'); }
+})();
+
+function esc(s) {
+  if (s == null) return '';
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function showToast(msg, err) {
+  var t = document.getElementById('toast');
+  t.textContent = msg; t.style.background = err ? 'var(--red)' : 'var(--teal)';
+  t.style.display = 'block'; setTimeout(function(){ t.style.display = 'none'; }, 3000);
+}
+
+function api(func, body, cb) {
+  var payload = Object.assign({ _func: func }, body || {});
+  fetch('/api/v1/messagegroups', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + TOKEN },
+    body: JSON.stringify(payload)
+  })
+  .then(function(r) {
+    if (r.status === 401) { localStorage.clear(); window.location.replace('../index.html'); return null; }
+    return r.json();
+  })
+  .then(function(d) {
+    if (!d) return;
+    if (!d.success) { cb(d.message || d.error || 'Request failed', null); return; }
+    cb(null, d);
+  })
+  .catch(function(e) { cb(e.message, null); });
+}
+
+function platformApi(func, body, cb) {
+  var payload = Object.assign({ _func: func }, body || {});
+  fetch('/api/v1/admin/platform', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + TOKEN },
+    body: JSON.stringify(payload)
+  })
+  .then(function(r) { return r.json(); })
+  .then(function(d) {
+    if (!d || !d.success) { cb((d && (d.message || d.error)) || 'Request failed', null); return; }
+    cb(null, d);
+  })
+  .catch(function(e) { cb(e.message, null); });
+}
+
+function fmtDate(s) {
+  if (!s) return '-';
+  try { return new Date(s).toLocaleDateString(undefined, {year:'numeric',month:'short',day:'numeric'}); } catch(e){ return s; }
+}
+
+function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+
+function loadGroups() {
+  api('list_all_groups', {}, function(err, d) {
+    var tbody = document.getElementById('group-tbody');
+    if (err) { tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--red);padding:32px">Failed to load groups.</td></tr>'; return; }
+    state.groups = d.groups || [];
+    renderGroups();
+  });
+}
+
+function renderGroups() {
+  var tbody = document.getElementById('group-tbody');
+  if (!state.groups.length) {
+    tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:32px">No groups yet. Click <strong>+ Add Group</strong> to create one.</td></tr>';
+    return;
+  }
+  tbody.innerHTML = state.groups.map(function(g) {
+    var statusPill = g.is_active ? '<span class="pill good">Active</span>' : '<span class="pill neu">Inactive</span>';
+    var actions = g.is_default
+      ? '<span style="color:var(--muted);font-size:12px">Automatic - everyone</span>'
+      : '<div class="row-actions">' +
+        '<button class="btn sm" onclick="openMembers(\'' + esc(g.id) + '\',\'' + esc(g.name) + '\')">Members</button>' +
+        '<button class="btn sm" onclick="openRename(\'' + esc(g.id) + '\')">Rename</button>' +
+        '<button class="btn sm' + (g.is_active ? ' danger' : '') + '" onclick="toggleActive(\'' + esc(g.id) + '\',' + (!g.is_active) + ')">' + (g.is_active ? 'Deactivate' : 'Activate') + '</button>' +
+        '</div>';
+    return '<tr>' +
+      '<td><strong>' + esc(g.name) + '</strong>' + (g.is_default ? ' <span class="pill info">Default</span>' : '') + '</td>' +
+      '<td>' + g.member_count + '</td>' +
+      '<td>' + statusPill + '</td>' +
+      '<td>' + fmtDate(g.created_at) + '</td>' +
+      '<td>' + actions + '</td>' +
+      '</tr>';
+  }).join('');
+}
+
+function openAdd() {
+  document.getElementById('add-name').value = '';
+  document.getElementById('modal-add').classList.add('open');
+}
+
+function submitAdd(e) {
+  e.preventDefault();
+  var name = document.getElementById('add-name').value.trim();
+  if (!name) return;
+  var btn = document.getElementById('add-submit-btn');
+  btn.disabled = true; btn.textContent = 'Adding…';
+  api('create_group', { name: name }, function(err) {
+    btn.disabled = false; btn.textContent = 'Add Group';
+    if (err) { showToast('Error: ' + err, true); return; }
+    closeModal('modal-add');
+    showToast('Group added');
+    loadGroups();
+  });
+}
+
+function openRename(id) {
+  var g = state.groups.find(function(x){ return x.id === id; });
+  if (!g) return;
+  document.getElementById('rename-id').value = g.id;
+  document.getElementById('rename-name').value = g.name;
+  document.getElementById('modal-rename').classList.add('open');
+}
+
+function submitRename(e) {
+  e.preventDefault();
+  var id = document.getElementById('rename-id').value;
+  var name = document.getElementById('rename-name').value.trim();
+  if (!name) return;
+  var btn = document.getElementById('rename-submit-btn');
+  btn.disabled = true; btn.textContent = 'Saving…';
+  api('update_group', { id: id, name: name }, function(err) {
+    btn.disabled = false; btn.textContent = 'Save';
+    if (err) { showToast('Error: ' + err, true); return; }
+    closeModal('modal-rename');
+    showToast('Group renamed');
+    loadGroups();
+  });
+}
+
+function toggleActive(id, makeActive) {
+  api('update_group', { id: id, is_active: makeActive }, function(err) {
+    if (err) { showToast('Error: ' + err, true); return; }
+    showToast(makeActive ? 'Group activated' : 'Group deactivated');
+    loadGroups();
+  });
+}
+
+var membersSearchTimer = null;
+
+function openMembers(id, name) {
+  document.getElementById('members-group-id').value = id;
+  document.getElementById('members-group-name').textContent = name;
+  document.getElementById('member-search').value = '';
+  document.getElementById('search-results').innerHTML = '';
+  loadCurrentMembers();
+  document.getElementById('modal-members').classList.add('open');
+}
+
+function loadCurrentMembers() {
+  var groupId = document.getElementById('members-group-id').value;
+  var el = document.getElementById('current-members');
+  el.innerHTML = '<div style="color:var(--muted);font-size:13px;padding:8px 0">Loading…</div>';
+  api('list_group_members', { group_id: groupId }, function(err, d) {
+    if (err) { el.innerHTML = '<div style="color:var(--red);font-size:13px">Failed to load members.</div>'; return; }
+    var members = d.members || [];
+    if (!members.length) { el.innerHTML = '<div style="color:var(--muted);font-size:13px;padding:8px 0">No members yet.</div>'; return; }
+    el.innerHTML = members.map(function(m) {
+      return '<div class="member-row"><span>' + esc(m.username) + ' <span style="color:var(--muted)">(' + esc(m.email) + ')</span></span>' +
+        '<button class="btn sm danger" onclick="removeMember(\'' + esc(m.id) + '\')">Remove</button></div>';
+    }).join('');
+  });
+}
+
+function searchUsers() {
+  clearTimeout(membersSearchTimer);
+  var q = document.getElementById('member-search').value.trim();
+  var el = document.getElementById('search-results');
+  if (!q) { el.innerHTML = ''; return; }
+  membersSearchTimer = setTimeout(function() {
+    platformApi('list_users', { search: q, limit: 10 }, function(err, d) {
+      if (err) { el.innerHTML = '<div style="color:var(--red);font-size:13px">Search failed.</div>'; return; }
+      var users = d.users || [];
+      if (!users.length) { el.innerHTML = '<div style="color:var(--muted);font-size:13px;padding:8px 0">No matching users.</div>'; return; }
+      el.innerHTML = users.map(function(u) {
+        return '<div class="member-row"><span>' + esc(u.username) + ' <span style="color:var(--muted)">(' + esc(u.email) + ')</span></span>' +
+          '<button class="btn sm" onclick="addMember(\'' + esc(u.id) + '\')">+ Add</button></div>';
+      }).join('');
+    });
+  }, 300);
+}
+
+function addMember(userId) {
+  var groupId = document.getElementById('members-group-id').value;
+  api('add_group_member', { group_id: groupId, user_id: userId }, function(err) {
+    if (err) { showToast('Error: ' + err, true); return; }
+    loadCurrentMembers();
+    loadGroups();
+  });
+}
+
+function removeMember(userId) {
+  var groupId = document.getElementById('members-group-id').value;
+  api('remove_group_member', { group_id: groupId, user_id: userId }, function(err) {
+    if (err) { showToast('Error: ' + err, true); return; }
+    loadCurrentMembers();
+    loadGroups();
+  });
+}
+
+loadGroups();
+</script>
+</body>
+</html>

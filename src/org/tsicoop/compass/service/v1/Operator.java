@@ -117,7 +117,7 @@ public class Operator implements Action {
 
             // Reset password with BCrypt
             String pwHash = new PasswordHasher().hashPassword(newPassword);
-            pstmt = conn.prepareStatement("UPDATE users SET password_hash = ? WHERE email = ?");
+            pstmt = conn.prepareStatement("UPDATE users SET password_hash = ?, password_changed_at = now() WHERE email = ?");
             pstmt.setString(1, pwHash);
             pstmt.setString(2, email);
             pstmt.executeUpdate();

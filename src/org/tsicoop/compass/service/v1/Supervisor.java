@@ -28,13 +28,18 @@ import java.util.UUID;
  *
  * Team listing is direct reports only (supervisor_id = caller), which is what
  * lets the portal render a Manager-1/Manager-2/.../drill-down tree one level at
- * a time (see listMyTeam's manager_id param). Ticket/change approval, however,
- * is scoped to the caller's *entire* downline via downlineUserIds() — walking
- * supervisor_id down through however many manager levels sit below the caller
- * — so a higher manager (Manager-2..Manager-5) can act on approvals for anyone
- * under them, not just their direct reports. All of this is scoped by the
- * caller's own authenticated id, never taken from the request body, so one
- * Supervisor/Manager can never read or act on another's team. Because
+ * a time (see listMyTeam's manager_id param). Ticket/change approval is scoped
+ * to the caller's *direct* reports only (approvalScopeUserIds(), without
+ * escalated=true) — the immediate supervisor, not the whole chain above a
+ * USER. If a ticket/change has sat PENDING past
+ * business_settings.approval_escalation_days (default 2), the next manager up
+ * also gains visibility/authority over it (approvalScopeUserIds() with
+ * escalated=true), so a request doesn't stall forever behind an absent direct
+ * supervisor — but no separate notification fires at that threshold; the next
+ * manager simply sees it appear in their own Pending Approvals next time they
+ * check. All of this is scoped by the caller's own authenticated id, never
+ * taken from the request body, so one Supervisor/Manager can never read or
+ * act on another's team. Because
  * role_permissions only gates access at module granularity (this service
  * shares the "selfservice" module with USER, which also holds WRITE there),
  * post() additionally enforces that the caller's role is SUPERVISOR or ADMIN
@@ -145,6 +150,73 @@ public class Supervisor implements Action {
         return downlineIds(conn, selfId, "SUPERVISOR");
     }
 
+    // -------------------------------------------------------------------------
+    // Ticket/change approval scope (item 4 of the helpdesk plan)
+    //
+    // Unlike team visibility (downlineUserIds, above), approval is scoped to
+    // the caller's *direct* reports only - not the whole chain. A ticket that
+    // has sat PENDING past business_settings.approval_escalation_days also
+    // becomes visible/actionable by the next manager up (the direct
+    // supervisor's own supervisor), so a request doesn't stall forever behind
+    // an absent direct supervisor. Escalation is computed on read, not pushed
+    // via a separate notification at the threshold - there's no scheduler in
+    // this app to fire one.
+    // -------------------------------------------------------------------------
+
+    private UUID[] directReportUserIds(Connection conn, UUID selfId) throws Exception {
+        PreparedStatement p = null; ResultSet rs = null;
+        try {
+            p = conn.prepareStatement("SELECT id::text FROM users WHERE supervisor_id = ? AND role = 'USER'");
+            p.setObject(1, selfId);
+            rs = p.executeQuery();
+            List<UUID> ids = new ArrayList<>();
+            while (rs.next()) ids.add(UUID.fromString(rs.getString(1)));
+            return ids.toArray(new UUID[0]);
+        } finally {
+            try { if (rs != null) rs.close(); } catch (Exception ignored) {}
+            try { if (p != null) p.close(); } catch (Exception ignored) {}
+        }
+    }
+
+    // USERs who report to one of selfId's direct-report managers - i.e. one
+    // level further down than directReportUserIds. Only relevant once a
+    // ticket/change has crossed the escalation threshold.
+    private UUID[] escalatedReportUserIds(Connection conn, UUID selfId) throws Exception {
+        PreparedStatement p = null; ResultSet rs = null;
+        try {
+            p = conn.prepareStatement(
+                "SELECT id::text FROM users WHERE role = 'USER' AND supervisor_id IN " +
+                "(SELECT id FROM users WHERE supervisor_id = ? AND role = 'SUPERVISOR')"
+            );
+            p.setObject(1, selfId);
+            rs = p.executeQuery();
+            List<UUID> ids = new ArrayList<>();
+            while (rs.next()) ids.add(UUID.fromString(rs.getString(1)));
+            return ids.toArray(new UUID[0]);
+        } finally {
+            try { if (rs != null) rs.close(); } catch (Exception ignored) {}
+            try { if (p != null) p.close(); } catch (Exception ignored) {}
+        }
+    }
+
+    // business_settings.approval_escalation_days - how many days a ticket or
+    // change request may sit PENDING before the next manager up also gains
+    // visibility/authority over it. Defaults to 2 if unset or unparseable.
+    private int approvalEscalationDays(Connection conn) throws Exception {
+        PreparedStatement p = null; ResultSet rs = null;
+        try {
+            p = conn.prepareStatement("SELECT setting_value FROM business_settings WHERE setting_key = 'approval_escalation_days'");
+            rs = p.executeQuery();
+            if (rs.next()) {
+                try { return Integer.parseInt(rs.getString(1).trim()); } catch (Exception ignored) {}
+            }
+            return 2;
+        } finally {
+            try { if (rs != null) rs.close(); } catch (Exception ignored) {}
+            try { if (p != null) p.close(); } catch (Exception ignored) {}
+        }
+    }
+
     private boolean contains(UUID[] arr, UUID val) {
         for (UUID u : arr) if (u.equals(val)) return true;
         return false;
@@ -242,7 +314,11 @@ public class Supervisor implements Action {
             rs = p.executeQuery();
 
             JSONObject result = new JSONObject(); result.put("success", true);
-            if (rs.next()) result.put("id", rs.getString(1));
+            if (rs.next()) {
+                String newId = rs.getString(1);
+                result.put("id", newId);
+                MessageGroups.addToDefaultGroup(conn, UUID.fromString(newId));
+            }
             result.put("message", "Team member provisioned successfully");
             OutputProcessor.send(res, 200, result);
         } catch (Exception e) {
@@ -405,6 +481,8 @@ public class Supervisor implements Action {
             p = conn.prepareStatement(
                 "SELECT ht.id::text, ht.title, ht.description, ht.status, ht.priority, " +
                 "TO_CHAR(ht.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at, " +
+                "TO_CHAR(ht.approved_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS approved_at, " +
+                "ht.approval_status, ht.rejection_reason, " +
                 "u.username AS requester_name, tc.name AS category_name, tsc.name AS subcategory_name, " +
                 "ht.resolution_notes " +
                 "FROM helpdesk_tickets ht JOIN users u ON u.id = ht.created_by " +
@@ -425,6 +503,9 @@ public class Supervisor implements Action {
                 t.put("status",          rs.getString("status"));
                 t.put("priority",        rs.getString("priority"));
                 t.put("created_at",      rs.getString("created_at"));
+                t.put("approved_at",     rs.getString("approved_at"));
+                t.put("approval_status", rs.getString("approval_status"));
+                t.put("rejection_reason", rs.getString("rejection_reason"));
                 t.put("requester_name",  rs.getString("requester_name"));
                 t.put("category_name",   rs.getString("category_name"));
                 t.put("subcategory_name", rs.getString("subcategory_name"));
@@ -469,6 +550,8 @@ public class Supervisor implements Action {
             p = conn.prepareStatement(
                 "SELECT cr.id::text, cr.title, cr.description, cr.stage, cr.status, " +
                 "TO_CHAR(cr.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at, " +
+                "TO_CHAR(cr.approved_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS approved_at, " +
+                "cr.approval_status, cr.rejection_reason, " +
                 "u.username AS requester_name " +
                 "FROM change_requests cr JOIN users u ON u.id = cr.requester_id" +
                 where + " ORDER BY cr.created_at DESC LIMIT ? OFFSET ?"
@@ -486,6 +569,9 @@ public class Supervisor implements Action {
                 c.put("stage",          rs.getString("stage"));
                 c.put("status",         rs.getString("status"));
                 c.put("created_at",     rs.getString("created_at"));
+                c.put("approved_at",    rs.getString("approved_at"));
+                c.put("approval_status", rs.getString("approval_status"));
+                c.put("rejection_reason", rs.getString("rejection_reason"));
                 c.put("requester_name", rs.getString("requester_name"));
                 list.add(c);
             }
@@ -508,13 +594,16 @@ public class Supervisor implements Action {
         JSONArray list = new JSONArray(); long total = 0;
         try {
             pool = new PoolDB(); conn = pool.getConnection();
-            Array downline = conn.createArrayOf("uuid", downlineUserIds(conn, selfId));
+            Array directReports = conn.createArrayOf("uuid", directReportUserIds(conn, selfId));
+            Array escalated = conn.createArrayOf("uuid", escalatedReportUserIds(conn, selfId));
+            int escalationDays = approvalEscalationDays(conn);
 
             p = conn.prepareStatement(
                 "SELECT COUNT(*) FROM helpdesk_tickets ht JOIN users u ON u.id = ht.created_by " +
-                "WHERE u.id = ANY(?) AND ht.approval_status = 'PENDING'"
+                "WHERE (u.id = ANY(?) OR (u.id = ANY(?) AND ht.created_at <= now() - (?::int * interval '1 day'))) " +
+                "AND ht.approval_status = 'PENDING'"
             );
-            p.setArray(1, downline);
+            p.setArray(1, directReports); p.setArray(2, escalated); p.setInt(3, escalationDays);
             rs = p.executeQuery();
             if (rs.next()) total = rs.getLong(1);
             try { pool.cleanup(rs, p, null); } catch (Exception ignored) {}
@@ -527,10 +616,12 @@ public class Supervisor implements Action {
                 "FROM helpdesk_tickets ht JOIN users u ON u.id = ht.created_by " +
                 "LEFT JOIN ticket_categories tc ON tc.id = ht.category_id " +
                 "LEFT JOIN ticket_subcategories tsc ON tsc.id = ht.subcategory_id " +
-                "WHERE u.id = ANY(?) AND ht.approval_status = 'PENDING' " +
+                "WHERE (u.id = ANY(?) OR (u.id = ANY(?) AND ht.created_at <= now() - (?::int * interval '1 day'))) " +
+                "AND ht.approval_status = 'PENDING' " +
                 "ORDER BY ht.created_at ASC LIMIT ? OFFSET ?"
             );
-            p.setArray(1, downline); p.setLong(2, limit); p.setLong(3, offset);
+            p.setArray(1, directReports); p.setArray(2, escalated); p.setInt(3, escalationDays);
+            p.setLong(4, limit); p.setLong(5, offset);
             rs = p.executeQuery();
             while (rs.next()) {
                 JSONObject t = new JSONObject();
@@ -559,13 +650,18 @@ public class Supervisor implements Action {
         PoolDB pool = null; Connection conn = null; PreparedStatement p = null; ResultSet rs = null;
         try {
             pool = new PoolDB(); conn = pool.getConnection();
-            Array downline = conn.createArrayOf("uuid", downlineUserIds(conn, selfId));
+            Array directReports = conn.createArrayOf("uuid", directReportUserIds(conn, selfId));
+            Array escalated = conn.createArrayOf("uuid", escalatedReportUserIds(conn, selfId));
+            int escalationDays = approvalEscalationDays(conn);
             p = conn.prepareStatement(
                 "UPDATE helpdesk_tickets ht SET approval_status = 'APPROVED', approver_id = ?, approved_at = now() " +
-                "FROM users u WHERE ht.id = ? AND ht.created_by = u.id AND u.id = ANY(?) AND ht.approval_status = 'PENDING' " +
+                "FROM users u WHERE ht.id = ? AND ht.created_by = u.id " +
+                "AND (u.id = ANY(?) OR (u.id = ANY(?) AND ht.created_at <= now() - (?::int * interval '1 day'))) " +
+                "AND ht.approval_status = 'PENDING' " +
                 "RETURNING ht.title"
             );
-            p.setObject(1, selfId); p.setObject(2, UUID.fromString(id)); p.setArray(3, downline);
+            p.setObject(1, selfId); p.setObject(2, UUID.fromString(id));
+            p.setArray(3, directReports); p.setArray(4, escalated); p.setInt(5, escalationDays);
             rs = p.executeQuery();
             if (!rs.next()) {
                 OutputProcessor.errorResponse(res, 404, "Not Found", "Ticket not found, not pending, or not submitted by your team", req.getRequestURI()); return;
@@ -587,13 +683,18 @@ public class Supervisor implements Action {
         PoolDB pool = null; Connection conn = null; PreparedStatement p = null; ResultSet rs = null;
         try {
             pool = new PoolDB(); conn = pool.getConnection();
-            Array downline = conn.createArrayOf("uuid", downlineUserIds(conn, selfId));
+            Array directReports = conn.createArrayOf("uuid", directReportUserIds(conn, selfId));
+            Array escalated = conn.createArrayOf("uuid", escalatedReportUserIds(conn, selfId));
+            int escalationDays = approvalEscalationDays(conn);
             p = conn.prepareStatement(
                 "UPDATE helpdesk_tickets ht SET approval_status = 'REJECTED', approver_id = ?, approved_at = now(), rejection_reason = ? " +
-                "FROM users u WHERE ht.id = ? AND ht.created_by = u.id AND u.id = ANY(?) AND ht.approval_status = 'PENDING' " +
+                "FROM users u WHERE ht.id = ? AND ht.created_by = u.id " +
+                "AND (u.id = ANY(?) OR (u.id = ANY(?) AND ht.created_at <= now() - (?::int * interval '1 day'))) " +
+                "AND ht.approval_status = 'PENDING' " +
                 "RETURNING ht.title, ht.created_by::text"
             );
-            p.setObject(1, selfId); p.setString(2, rejectionReason); p.setObject(3, UUID.fromString(id)); p.setArray(4, downline);
+            p.setObject(1, selfId); p.setString(2, rejectionReason); p.setObject(3, UUID.fromString(id));
+            p.setArray(4, directReports); p.setArray(5, escalated); p.setInt(6, escalationDays);
             rs = p.executeQuery();
             if (!rs.next()) {
                 OutputProcessor.errorResponse(res, 404, "Not Found", "Ticket not found, not pending, or not submitted by your team", req.getRequestURI()); return;
@@ -619,13 +720,16 @@ public class Supervisor implements Action {
         JSONArray list = new JSONArray(); long total = 0;
         try {
             pool = new PoolDB(); conn = pool.getConnection();
-            Array downline = conn.createArrayOf("uuid", downlineUserIds(conn, selfId));
+            Array directReports = conn.createArrayOf("uuid", directReportUserIds(conn, selfId));
+            Array escalated = conn.createArrayOf("uuid", escalatedReportUserIds(conn, selfId));
+            int escalationDays = approvalEscalationDays(conn);
 
             p = conn.prepareStatement(
                 "SELECT COUNT(*) FROM change_requests cr JOIN users u ON u.id = cr.requester_id " +
-                "WHERE u.id = ANY(?) AND cr.approval_status = 'PENDING'"
+                "WHERE (u.id = ANY(?) OR (u.id = ANY(?) AND cr.created_at <= now() - (?::int * interval '1 day'))) " +
+                "AND cr.approval_status = 'PENDING'"
             );
-            p.setArray(1, downline);
+            p.setArray(1, directReports); p.setArray(2, escalated); p.setInt(3, escalationDays);
             rs = p.executeQuery();
             if (rs.next()) total = rs.getLong(1);
             try { pool.cleanup(rs, p, null); } catch (Exception ignored) {}
@@ -635,10 +739,12 @@ public class Supervisor implements Action {
                 "SELECT cr.id::text, cr.title, cr.description, " +
                 "TO_CHAR(cr.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at, u.username AS requester_name " +
                 "FROM change_requests cr JOIN users u ON u.id = cr.requester_id " +
-                "WHERE u.id = ANY(?) AND cr.approval_status = 'PENDING' " +
+                "WHERE (u.id = ANY(?) OR (u.id = ANY(?) AND cr.created_at <= now() - (?::int * interval '1 day'))) " +
+                "AND cr.approval_status = 'PENDING' " +
                 "ORDER BY cr.created_at ASC LIMIT ? OFFSET ?"
             );
-            p.setArray(1, downline); p.setLong(2, limit); p.setLong(3, offset);
+            p.setArray(1, directReports); p.setArray(2, escalated); p.setInt(3, escalationDays);
+            p.setLong(4, limit); p.setLong(5, offset);
             rs = p.executeQuery();
             while (rs.next()) {
                 JSONObject c = new JSONObject();
@@ -664,13 +770,18 @@ public class Supervisor implements Action {
         PoolDB pool = null; Connection conn = null; PreparedStatement p = null; ResultSet rs = null;
         try {
             pool = new PoolDB(); conn = pool.getConnection();
-            Array downline = conn.createArrayOf("uuid", downlineUserIds(conn, selfId));
+            Array directReports = conn.createArrayOf("uuid", directReportUserIds(conn, selfId));
+            Array escalated = conn.createArrayOf("uuid", escalatedReportUserIds(conn, selfId));
+            int escalationDays = approvalEscalationDays(conn);
             p = conn.prepareStatement(
                 "UPDATE change_requests cr SET approval_status = 'APPROVED', approver_id = ?, approved_at = now() " +
-                "FROM users u WHERE cr.id = ? AND cr.requester_id = u.id AND u.id = ANY(?) AND cr.approval_status = 'PENDING' " +
+                "FROM users u WHERE cr.id = ? AND cr.requester_id = u.id " +
+                "AND (u.id = ANY(?) OR (u.id = ANY(?) AND cr.created_at <= now() - (?::int * interval '1 day'))) " +
+                "AND cr.approval_status = 'PENDING' " +
                 "RETURNING cr.title"
             );
-            p.setObject(1, selfId); p.setObject(2, UUID.fromString(id)); p.setArray(3, downline);
+            p.setObject(1, selfId); p.setObject(2, UUID.fromString(id));
+            p.setArray(3, directReports); p.setArray(4, escalated); p.setInt(5, escalationDays);
             rs = p.executeQuery();
             if (!rs.next()) {
                 OutputProcessor.errorResponse(res, 404, "Not Found", "Change request not found, not pending, or not submitted by your team", req.getRequestURI()); return;
@@ -692,13 +803,18 @@ public class Supervisor implements Action {
         PoolDB pool = null; Connection conn = null; PreparedStatement p = null; ResultSet rs = null;
         try {
             pool = new PoolDB(); conn = pool.getConnection();
-            Array downline = conn.createArrayOf("uuid", downlineUserIds(conn, selfId));
+            Array directReports = conn.createArrayOf("uuid", directReportUserIds(conn, selfId));
+            Array escalated = conn.createArrayOf("uuid", escalatedReportUserIds(conn, selfId));
+            int escalationDays = approvalEscalationDays(conn);
             p = conn.prepareStatement(
                 "UPDATE change_requests cr SET approval_status = 'REJECTED', approver_id = ?, approved_at = now(), rejection_reason = ? " +
-                "FROM users u WHERE cr.id = ? AND cr.requester_id = u.id AND u.id = ANY(?) AND cr.approval_status = 'PENDING' " +
+                "FROM users u WHERE cr.id = ? AND cr.requester_id = u.id " +
+                "AND (u.id = ANY(?) OR (u.id = ANY(?) AND cr.created_at <= now() - (?::int * interval '1 day'))) " +
+                "AND cr.approval_status = 'PENDING' " +
                 "RETURNING cr.title, cr.requester_id::text"
             );
-            p.setObject(1, selfId); p.setString(2, rejectionReason); p.setObject(3, UUID.fromString(id)); p.setArray(4, downline);
+            p.setObject(1, selfId); p.setString(2, rejectionReason); p.setObject(3, UUID.fromString(id));
+            p.setArray(4, directReports); p.setArray(5, escalated); p.setInt(6, escalationDays);
             rs = p.executeQuery();
             if (!rs.next()) {
                 OutputProcessor.errorResponse(res, 404, "Not Found", "Change request not found, not pending, or not submitted by your team", req.getRequestURI()); return;

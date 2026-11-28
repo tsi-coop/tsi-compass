@@ -76,7 +76,7 @@ td{padding:11px 14px;font-size:13px;border-bottom:1px solid #f0f4f8;vertical-ali
       <a href="operations-changes.html" class="subnav">Change Management</a>
       <a href="operations-assets.html" class="subnav">Asset Inventory</a>
       <a href="operations-vendors.html" class="subnav">Vendor Register</a>
-      <a href="operations-helpdesk.html" class="subnav active">Helpdesk</a>
+      <a href="operations-helpdesk.html" class="subnav active" id="nav-helpdesk">Helpdesk</a>
       <a href="operations-sbom.html" class="subnav">Software Inventory</a>
       <a href="operations-cbom.html" class="subnav">Crypto Inventory</a>
       <a href="data-governance.html">Data Governance</a>
@@ -94,9 +94,9 @@ td{padding:11px 14px;font-size:13px;border-bottom:1px solid #f0f4f8;vertical-ali
     </div>
   </aside>
   <main class="main">
-    <div class="breadcrumb"><a href="operations.html">IT Operations</a> / Helpdesk Tickets</div>
+    <div class="breadcrumb" id="helpdesk-breadcrumb"><a href="operations.html">IT Operations</a> / Helpdesk Tickets</div>
     <div class="page-header">
-      <div><div class="eyebrow">IT Operations</div><h1>Helpdesk Tickets</h1><p class="subtitle">Track and resolve IT support requests from staff.</p></div>
+      <div><div class="eyebrow" id="helpdesk-eyebrow">IT Operations</div><h1 id="helpdesk-h1">Helpdesk Tickets</h1><p class="subtitle" id="helpdesk-subtitle">Track and resolve IT support requests from staff.</p></div>
     </div>
     <div class="section-card">
       <div class="section-head"><h2>Tickets</h2><div style="display:flex;align-items:center;gap:12px"><span id="t-count" style="font-size:12px;color:var(--muted)">Loading…</span><button class="btn primary" onclick="openAdd()">+ New Ticket</button></div></div>
@@ -164,6 +164,7 @@ td{padding:11px 14px;font-size:13px;border-bottom:1px solid #f0f4f8;vertical-ali
   <div class="modal">
     <h2>Ticket Detail</h2>
     <input type="hidden" id="edit-id">
+    <div class="form-row" id="edit-approval-row" style="display:none"><label>Approval</label><div id="edit-approval-info"></div></div>
     <div class="form-row"><label>Title</label><input id="edit-title"></div>
     <div class="form-row"><label>Description</label><textarea id="edit-desc" placeholder="Detailed description…"></textarea></div>
     <div class="form-row half">
@@ -353,7 +354,16 @@ function loadAll(){
     });
   });
   api('list_ticket_categories',{},function(err,d){
-    if(err)return;state.categories=d.categories||[];
+    if(err)return;
+    var all=d.categories||[];
+    // A team-scoped role only files/sees tickets under its own team's
+    // categories (db/25_ticket_team_routing.sql) - offering IT's or another
+    // team's categories here would create a ticket that role can never see
+    // again in its own queue. ADMIN/GRC_OFFICER keep every category, same
+    // as their unrestricted ticket-queue visibility.
+    var TEAM_CODE={IT_STAFF:'IT',ACCOUNTS_STAFF:'ACCOUNTS',DATA_CORRECTION_STAFF:'DATA_CORRECTION'};
+    var myTeam=TEAM_CODE[localStorage.getItem('role')];
+    state.categories=myTeam?all.filter(function(c){return c.owning_team===myTeam;}):all;
     var filterSel=document.getElementById('f-category');
     state.categories.forEach(function(c){var o=document.createElement('option');o.value=c.id;o.textContent=c.name;filterSel.appendChild(o);});
     ['add-category','edit-category'].forEach(function(id){
@@ -390,6 +400,11 @@ function openEdit(id){
   setSelect('edit-category',t.category_id||'');
   loadSubcategoriesFor('edit-category','edit-subcategory',t.subcategory_id||'');
   document.getElementById('edit-resolution-notes').value=t.resolution_notes||'';
+  var apRow=document.getElementById('edit-approval-row'),apInfo=document.getElementById('edit-approval-info');
+  if(t.approval_status==='APPROVED'){apRow.style.display='';apInfo.innerHTML='<span class="pill good">Approved</span> '+fmtDateTime(t.approved_at);}
+  else if(t.approval_status==='REJECTED'){apRow.style.display='';apInfo.innerHTML='<span class="pill risk">Rejected</span> '+fmtDateTime(t.approved_at)+(t.rejection_reason?' — '+esc(t.rejection_reason):'');}
+  else if(t.approval_status==='PENDING'){apRow.style.display='';apInfo.innerHTML='<span class="pill watch">Pending approval</span>';}
+  else{apRow.style.display='none';}
   loadEditAttachments(t.id);
   document.getElementById('modal-edit').classList.add('open');
 }
@@ -472,6 +487,24 @@ document.querySelectorAll('.modal-overlay').forEach(function(o){o.addEventListen
   var av=document.getElementById('user-avatar'),nm=document.getElementById('user-name'),ro=document.getElementById('user-role');
   if(nm)nm.textContent=n;if(ro)ro.textContent=r;
   if(av){var i=n.trim().split(/\s+/).map(function(w){return w[0];}).join('').slice(0,2).toUpperCase();av.textContent=i||'U';}
+
+  // Reuse this same page for every team's queue (IT, Accounts, Data
+  // Correction - see db/25_ticket_team_routing.sql): relabel it for roles
+  // scoped to a team other than IT, and promote the nav link out of "IT
+  // Operations" subnav since those roles have no access to the rest of IT
+  // Operations and would otherwise see an orphaned subnav item.
+  var TEAM_LABEL = { ACCOUNTS_STAFF: 'Accounts', DATA_CORRECTION_STAFF: 'Data Correction' };
+  var team = TEAM_LABEL[r];
+  if (team) {
+    document.getElementById('helpdesk-breadcrumb').innerHTML = team + ' Tickets';
+    document.getElementById('helpdesk-eyebrow').textContent = team;
+    document.getElementById('helpdesk-h1').textContent = team + ' Tickets';
+    document.getElementById('helpdesk-subtitle').textContent = 'Track and resolve support requests routed to the ' + team + ' team.';
+    var navLink = document.getElementById('nav-helpdesk');
+    navLink.textContent = team + ' Tickets';
+    navLink.classList.remove('subnav');
+  }
+
   loadAll();
 })();
 </script>

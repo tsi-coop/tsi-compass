@@ -13,11 +13,9 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.security.MessageDigest;
 import java.sql.*;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.HashSet;
-import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
@@ -101,35 +99,6 @@ public class SelfService implements Action {
         }
     }
 
-    // Every manager above userId in the reporting chain — direct supervisor
-    // first, then that supervisor's supervisor, and so on up to whatever
-    // Manager-N sits at the top (however many levels are actually configured).
-    // Used so a "needs your approval" notification reaches every manager who
-    // is allowed to act on it (see Supervisor.java's downlineUserIds, which
-    // grants approval rights the same way, just walked from the other end).
-    private List<UUID> managerChainIds(Connection conn, UUID userId) throws Exception {
-        PreparedStatement p = null; ResultSet rs = null;
-        try {
-            p = conn.prepareStatement(
-                "WITH RECURSIVE chain AS (" +
-                "  SELECT supervisor_id AS id, 0 AS depth FROM users WHERE id = ? " +
-                "  UNION ALL " +
-                "  SELECT u.supervisor_id, c.depth + 1 FROM users u JOIN chain c ON u.id = c.id " +
-                "  WHERE c.id IS NOT NULL AND c.depth < 6" +
-                ") " +
-                "SELECT id::text FROM chain WHERE id IS NOT NULL"
-            );
-            p.setObject(1, userId);
-            rs = p.executeQuery();
-            List<UUID> ids = new ArrayList<>();
-            while (rs.next()) ids.add(UUID.fromString(rs.getString(1)));
-            return ids;
-        } finally {
-            try { if (rs != null) rs.close(); } catch (Exception ignored) {}
-            try { if (p != null) p.close(); } catch (Exception ignored) {}
-        }
-    }
-
     // page/limit -> {page, limit}, page 1-based, limit capped at 100, default 20
     private long[] parsePaging(JSONObject input) {
         long page = 1L, limit = 20L;
@@ -203,14 +172,15 @@ public class SelfService implements Action {
             OutputProcessor.send(res, 200, result);
             if (newId != null) {
                 if (needsApproval) {
-                    // Every manager in the chain can approve (see Supervisor.java),
-                    // so every manager in the chain is notified — not just the
-                    // direct supervisor.
-                    for (UUID managerId : managerChainIds(conn, selfId)) {
-                        Notification.emitToUser("TICKET_PENDING_APPROVAL", "Ticket awaiting your approval",
-                            "\"" + title + "\" was submitted by a team member and needs your approval",
-                            "approvals.html", UUID.fromString(newId), managerId);
-                    }
+                    // Only the immediate supervisor is notified/authorized to
+                    // approve - not the whole manager chain above them (see
+                    // Supervisor.java's approvalScopeUserIds). If unactioned
+                    // past the escalation threshold, the next manager up gains
+                    // visibility too (no separate notification for that - see
+                    // Supervisor.java listPendingTickets).
+                    Notification.emitToUser("TICKET_PENDING_APPROVAL", "Ticket awaiting your approval",
+                        "\"" + title + "\" was submitted by a team member and needs your approval",
+                        "approvals.html", UUID.fromString(newId), supervisorId);
                 } else {
                     Notification.emit("TICKET_CREATED", "helpdesk", "New helpdesk ticket",
                         "\"" + title + "\" was submitted", "operations-helpdesk.html", UUID.fromString(newId));
@@ -244,7 +214,8 @@ public class SelfService implements Action {
                 "SELECT ht.id::text, ht.title, ht.description, ht.status, ht.priority, " +
                 "TO_CHAR(ht.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at, tc.name AS category_name, " +
                 "tsc.name AS subcategory_name, " +
-                "ht.approval_status, ht.rejection_reason, ht.resolution_notes " +
+                "ht.approval_status, ht.rejection_reason, ht.resolution_notes, " +
+                "TO_CHAR(ht.approved_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS approved_at " +
                 "FROM helpdesk_tickets ht LEFT JOIN ticket_categories tc ON tc.id = ht.category_id " +
                 "LEFT JOIN ticket_subcategories tsc ON tsc.id = ht.subcategory_id" +
                 where +
@@ -267,6 +238,7 @@ public class SelfService implements Action {
                 t.put("approval_status", rs.getString("approval_status"));
                 t.put("rejection_reason", rs.getString("rejection_reason"));
                 t.put("resolution_notes", rs.getString("resolution_notes"));
+                t.put("approved_at", rs.getString("approved_at"));
                 list.add(t);
             }
         } finally { if (pool != null) try { pool.cleanup(rs, p, conn); } catch(Exception i){} }
@@ -667,14 +639,15 @@ public class SelfService implements Action {
             OutputProcessor.send(res, 200, result);
             if (newId != null) {
                 if (needsApproval) {
-                    // Every manager in the chain can approve (see Supervisor.java),
-                    // so every manager in the chain is notified — not just the
-                    // direct supervisor.
-                    for (UUID managerId : managerChainIds(conn, selfId)) {
-                        Notification.emitToUser("CHANGE_REQUEST_PENDING_APPROVAL", "Change request awaiting your approval",
-                            "\"" + title + "\" was submitted by a team member and needs your approval",
-                            "approvals.html", UUID.fromString(newId), managerId);
-                    }
+                    // Only the immediate supervisor is notified/authorized to
+                    // approve - not the whole manager chain above them (see
+                    // Supervisor.java's approvalScopeUserIds). If unactioned
+                    // past the escalation threshold, the next manager up gains
+                    // visibility too (no separate notification for that - see
+                    // Supervisor.java listPendingChanges).
+                    Notification.emitToUser("CHANGE_REQUEST_PENDING_APPROVAL", "Change request awaiting your approval",
+                        "\"" + title + "\" was submitted by a team member and needs your approval",
+                        "approvals.html", UUID.fromString(newId), supervisorId);
                 } else {
                     Notification.emit("CHANGE_REQUEST_CREATED", "operations", "New change request",
                         "\"" + title + "\" was submitted", "operations-changes.html", UUID.fromString(newId));
@@ -706,7 +679,8 @@ public class SelfService implements Action {
 
             p = conn.prepareStatement(
                 "SELECT id::text, title, description, stage, status, " +
-                "TO_CHAR(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at, approval_status, rejection_reason " +
+                "TO_CHAR(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at, approval_status, rejection_reason, " +
+                "TO_CHAR(approved_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS approved_at " +
                 "FROM change_requests" + where + " ORDER BY created_at DESC LIMIT ? OFFSET ?"
             );
             idx = 1; p.setObject(idx++, selfId);
@@ -723,6 +697,7 @@ public class SelfService implements Action {
                 c.put("created_at",  rs.getString("created_at"));
                 c.put("approval_status", rs.getString("approval_status"));
                 c.put("rejection_reason", rs.getString("rejection_reason"));
+                c.put("approved_at", rs.getString("approved_at"));
                 list.add(c);
             }
         } finally { if (pool != null) try { pool.cleanup(rs, p, conn); } catch(Exception i){} }

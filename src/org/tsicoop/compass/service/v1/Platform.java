@@ -12,6 +12,7 @@ import org.json.simple.JSONArray;
 import org.json.simple.JSONObject;
 
 import java.sql.*;
+import java.util.Arrays;
 import java.util.UUID;
 
 /**
@@ -174,6 +175,10 @@ public class Platform implements Action {
         String role   = (String) input.get("role");
         String status = (String) input.get("status");
         String search = (String) input.get("search");
+        // Lets an admin find USER accounts an admin created without picking
+        // a manager - otherwise invisible to every Supervisor's Team screen
+        // with no way to spot it after the fact (see item 7 of the helpdesk plan).
+        boolean unassignedOnly = Boolean.TRUE.equals(input.get("unassigned_only"));
 
         long page  = 1L;
         long limit = 20L;
@@ -186,9 +191,10 @@ public class Platform implements Action {
         long offset = (page - 1) * limit;
 
         StringBuilder where = new StringBuilder(" WHERE 1=1");
-        if (!isBlank(role))   where.append(" AND role = ?");
-        if (!isBlank(status)) where.append(" AND status = ?");
-        if (!isBlank(search)) where.append(" AND (username ILIKE ? OR email ILIKE ?)");
+        if (!isBlank(role))   where.append(" AND u.role = ?");
+        if (!isBlank(status)) where.append(" AND u.status = ?");
+        if (!isBlank(search)) where.append(" AND (u.username ILIKE ? OR u.email ILIKE ?)");
+        if (unassignedOnly)   where.append(" AND u.role = 'USER' AND u.supervisor_id IS NULL");
 
         PoolDB pool = null;
         Connection conn = null;
@@ -197,11 +203,12 @@ public class Platform implements Action {
 
         JSONArray users = new JSONArray();
         long total = 0;
+        long unassignedCount = 0;
         try {
             pool = new PoolDB();
             conn = pool.getConnection();
 
-            String countSql = "SELECT COUNT(*) FROM users" + where;
+            String countSql = "SELECT COUNT(*) FROM users u" + where;
             pstmt = conn.prepareStatement(countSql);
             int idx = 1;
             if (!isBlank(role))   pstmt.setString(idx++, role);
@@ -216,9 +223,20 @@ public class Platform implements Action {
             try { pool.cleanup(rs, pstmt, null); } catch (Exception ignored) {}
             rs = null; pstmt = null;
 
+            // Always computed (independent of the current filter/page) so the
+            // UI can show a persistent "N unassigned" badge pointing admins at
+            // USER accounts with no manager - see item 7 of the helpdesk plan.
+            pstmt = conn.prepareStatement("SELECT COUNT(*) FROM users WHERE role = 'USER' AND supervisor_id IS NULL");
+            rs = pstmt.executeQuery();
+            if (rs.next()) unassignedCount = rs.getLong(1);
+            try { pool.cleanup(rs, pstmt, null); } catch (Exception ignored) {}
+            rs = null; pstmt = null;
+
             String dataSql =
-                "SELECT id::text, email, username, role, status, created_at::text, supervisor_id::text FROM users" + where +
-                " ORDER BY created_at DESC LIMIT ? OFFSET ?";
+                "SELECT u.id::text, u.email, u.username, u.role, u.status, u.created_at::text, " +
+                "u.supervisor_id::text, sup.username AS supervisor_name " +
+                "FROM users u LEFT JOIN users sup ON sup.id = u.supervisor_id" + where +
+                " ORDER BY u.created_at DESC LIMIT ? OFFSET ?";
             pstmt = conn.prepareStatement(dataSql);
             idx = 1;
             if (!isBlank(role))   pstmt.setString(idx++, role);
@@ -241,6 +259,7 @@ public class Platform implements Action {
                 u.put("status",     rs.getString(5));
                 u.put("created_at", rs.getString(6));
                 u.put("supervisor_id", rs.getString(7));
+                u.put("supervisor_name", rs.getString(8));
                 users.add(u);
             }
         } finally {
@@ -253,6 +272,7 @@ public class Platform implements Action {
         result.put("success", true);
         result.put("users", users);
         result.put("total_count", total);
+        result.put("unassigned_count", unassignedCount);
         result.put("page", page);
         result.put("page_size", limit);
         result.put("total_pages", (total + limit - 1) / limit);
@@ -277,6 +297,13 @@ public class Platform implements Action {
         }
         if ("VENDOR".equals(role)) {
             OutputProcessor.errorResponse(res, 400, "Bad Request", "Vendor portal accounts are created from Third-Party Risk, on the vendor's Portal users tab", req.getRequestURI());
+            return;
+        }
+        // A USER with no manager is invisible to every Supervisor's Team
+        // screen and unmanageable by any of them (see item 7 of the helpdesk
+        // plan) - require it here rather than silently allowing NULL.
+        if ("USER".equals(role) && isBlank(supervisorId)) {
+            OutputProcessor.errorResponse(res, 400, "Bad Request", "supervisor_id is required for USER accounts", req.getRequestURI());
             return;
         }
         // supervisor_id is only meaningful for USER accounts; ignore it for any other role.
@@ -316,6 +343,9 @@ public class Platform implements Action {
                 return;
             }
             String newId = rs.getString(1);
+            // role is never VENDOR here (blocked above) - every other role
+            // belongs in the default Message Group.
+            MessageGroups.addToDefaultGroup(conn, UUID.fromString(newId));
 
             JSONObject result = new JSONObject();
             result.put("success", true);
@@ -352,8 +382,13 @@ public class Platform implements Action {
         String email    = (String) input.get("email");
         String role     = (String) input.get("role");
         String status   = (String) input.get("status");
-        // supervisor_id: absent key = leave unchanged; present but "" = clear the
-        // assignment (offboarding/reassignment); present and non-blank = set it.
+        // supervisor_id: absent key = leave unchanged; present but "" = clear
+        // the assignment; present and non-blank = set it. Clearing it to ""
+        // is now only accepted alongside a role change away from USER (e.g.
+        // promoting to SUPERVISOR) - a USER can no longer be left with no
+        // manager via this endpoint, same as on create (item 7 of the
+        // helpdesk plan). To offboard a USER, change role/status, not
+        // supervisor_id.
         boolean supervisorIdProvided = input.containsKey("supervisor_id");
         String supervisorId = supervisorIdProvided ? (String) input.get("supervisor_id") : null;
 
@@ -379,16 +414,26 @@ public class Platform implements Action {
                 return;
             }
 
-            if (!isBlank(role)) {
-                PreparedStatement cur = conn.prepareStatement("SELECT role FROM users WHERE id = ?");
-                cur.setObject(1, UUID.fromString(id));
-                ResultSet cr = cur.executeQuery();
-                boolean isVendorUser = cr.next() && "VENDOR".equals(cr.getString(1));
-                cr.close(); cur.close();
-                if (isVendorUser) {
-                    OutputProcessor.errorResponse(res, 400, "Bad Request", "The role of a vendor portal account cannot be changed", req.getRequestURI());
-                    return;
-                }
+            PreparedStatement cur = conn.prepareStatement("SELECT role, supervisor_id::text FROM users WHERE id = ?");
+            cur.setObject(1, UUID.fromString(id));
+            ResultSet cr = cur.executeQuery();
+            String currentRole = null, currentSupervisorId = null;
+            if (cr.next()) { currentRole = cr.getString(1); currentSupervisorId = cr.getString(2); }
+            cr.close(); cur.close();
+
+            if (!isBlank(role) && "VENDOR".equals(currentRole)) {
+                OutputProcessor.errorResponse(res, 400, "Bad Request", "The role of a vendor portal account cannot be changed", req.getRequestURI());
+                return;
+            }
+            // A USER with no manager is invisible to every Supervisor's Team
+            // screen and unmanageable by any of them (see item 7 of the
+            // helpdesk plan) - require it here too, same as on create, using
+            // whichever role/supervisor_id this update leaves in place.
+            String effectiveRole = isBlank(role) ? currentRole : role;
+            boolean effectiveSupervisorBlank = supervisorIdProvided ? isBlank(supervisorId) : isBlank(currentSupervisorId);
+            if ("USER".equals(effectiveRole) && effectiveSupervisorBlank) {
+                OutputProcessor.errorResponse(res, 400, "Bad Request", "supervisor_id is required for USER accounts", req.getRequestURI());
+                return;
             }
 
             StringBuilder sql = new StringBuilder("UPDATE users SET");
@@ -569,7 +614,7 @@ public class Platform implements Action {
         try {
             pool = new PoolDB();
             conn = pool.getConnection();
-            pstmt = conn.prepareStatement("UPDATE users SET password_hash = ? WHERE id = ?");
+            pstmt = conn.prepareStatement("UPDATE users SET password_hash = ?, password_changed_at = now() WHERE id = ?");
             pstmt.setString(1, passwordHash);
             pstmt.setObject(2, UUID.fromString(id));
             pstmt.executeUpdate();
@@ -672,7 +717,7 @@ public class Platform implements Action {
     };
 
     private static final String[] ROLES = {
-        "ADMIN", "GRC_OFFICER", "IT_STAFF", "USER", "SUPERVISOR"
+        "ADMIN", "GRC_OFFICER", "IT_STAFF", "USER", "SUPERVISOR", "ACCOUNTS_STAFF", "DATA_CORRECTION_STAFF"
     };
 
     @SuppressWarnings("unchecked")
@@ -801,19 +846,27 @@ public class Platform implements Action {
     // Ticket Categories (Helpdesk)
     // -------------------------------------------------------------------------
 
+    // Teams a category can route to (ticket_categories.owning_team) and the
+    // staff role that owns each team's queue - see db/25_ticket_team_routing.sql
+    // and Operations.java's STAFF_ROLE_TEAM. Kept in sync manually since teams
+    // require a role migration, not a self-service "create team/role" flow.
+    private static final java.util.Set<String> VALID_OWNING_TEAMS =
+        new java.util.HashSet<>(Arrays.asList("IT", "ACCOUNTS", "DATA_CORRECTION"));
+
     @SuppressWarnings("unchecked")
     private JSONObject listTicketCategories() throws Exception {
         PoolDB pool = null; Connection conn = null; PreparedStatement pstmt = null; ResultSet rs = null;
         JSONArray categories = new JSONArray();
         try {
             pool = new PoolDB(); conn = pool.getConnection();
-            pstmt = conn.prepareStatement("SELECT id::text, name, is_active, created_at::text FROM ticket_categories ORDER BY name");
+            pstmt = conn.prepareStatement("SELECT id::text, name, is_active, owning_team, created_at::text FROM ticket_categories ORDER BY name");
             rs = pstmt.executeQuery();
             while (rs.next()) {
                 JSONObject c = new JSONObject();
                 c.put("id", rs.getString("id"));
                 c.put("name", rs.getString("name"));
                 c.put("is_active", rs.getBoolean("is_active"));
+                c.put("owning_team", rs.getString("owning_team"));
                 c.put("created_at", rs.getString("created_at"));
                 categories.add(c);
             }
@@ -829,15 +882,21 @@ public class Platform implements Action {
     @SuppressWarnings("unchecked")
     private void addTicketCategory(HttpServletRequest req, HttpServletResponse res, JSONObject input) throws Exception {
         String name = (String) input.get("name");
+        String owningTeam = (String) input.get("owning_team");
         if (isBlank(name)) {
             OutputProcessor.errorResponse(res, 400, "Bad Request", "name is required", req.getRequestURI());
+            return;
+        }
+        if (!isBlank(owningTeam) && !VALID_OWNING_TEAMS.contains(owningTeam)) {
+            OutputProcessor.errorResponse(res, 400, "Bad Request", "owning_team must be one of " + VALID_OWNING_TEAMS, req.getRequestURI());
             return;
         }
         PoolDB pool = null; Connection conn = null; PreparedStatement pstmt = null; ResultSet rs = null;
         try {
             pool = new PoolDB(); conn = pool.getConnection();
-            pstmt = conn.prepareStatement("INSERT INTO ticket_categories (name) VALUES (?) RETURNING id::text");
+            pstmt = conn.prepareStatement("INSERT INTO ticket_categories (name, owning_team) VALUES (?, COALESCE(?, 'IT')) RETURNING id::text");
             pstmt.setString(1, name.trim());
+            if (isBlank(owningTeam)) pstmt.setNull(2, Types.VARCHAR); else pstmt.setString(2, owningTeam);
             rs = pstmt.executeQuery();
             String newId = rs.next() ? rs.getString(1) : null;
 
@@ -866,9 +925,14 @@ public class Platform implements Action {
     private void updateTicketCategory(HttpServletRequest req, HttpServletResponse res, JSONObject input) throws Exception {
         String id = (String) input.get("id");
         String name = (String) input.get("name");
+        String owningTeam = (String) input.get("owning_team");
         Object isActiveObj = input.get("is_active");
         if (isBlank(id)) {
             OutputProcessor.errorResponse(res, 400, "Bad Request", "id is required", req.getRequestURI());
+            return;
+        }
+        if (!isBlank(owningTeam) && !VALID_OWNING_TEAMS.contains(owningTeam)) {
+            OutputProcessor.errorResponse(res, 400, "Bad Request", "owning_team must be one of " + VALID_OWNING_TEAMS, req.getRequestURI());
             return;
         }
 
@@ -876,12 +940,13 @@ public class Platform implements Action {
         try {
             pool = new PoolDB(); conn = pool.getConnection();
             pstmt = conn.prepareStatement(
-                "UPDATE ticket_categories SET name = COALESCE(?, name), is_active = COALESCE(?, is_active) WHERE id = ?"
+                "UPDATE ticket_categories SET name = COALESCE(?, name), is_active = COALESCE(?, is_active), owning_team = COALESCE(?, owning_team) WHERE id = ?"
             );
             pstmt.setString(1, isBlank(name) ? null : name.trim());
             if (isActiveObj instanceof Boolean) pstmt.setBoolean(2, (Boolean) isActiveObj);
             else pstmt.setNull(2, Types.BOOLEAN);
-            pstmt.setObject(3, UUID.fromString(id));
+            pstmt.setString(3, isBlank(owningTeam) ? null : owningTeam);
+            pstmt.setObject(4, UUID.fromString(id));
             pstmt.executeUpdate();
 
             JSONObject result = new JSONObject();
@@ -892,6 +957,7 @@ public class Platform implements Action {
             ctx.put("category_id", id);
             if (!isBlank(name)) ctx.put("name", name.trim());
             if (isActiveObj instanceof Boolean) ctx.put("is_active", isActiveObj);
+            if (!isBlank(owningTeam)) ctx.put("owning_team", owningTeam);
             EventLog.log(InputProcessor.getEmail(req), "TICKET_CATEGORY_UPDATED", ctx.toJSONString());
         } catch (Exception e) {
             String msg = e.getMessage() != null ? e.getMessage().toLowerCase() : "";

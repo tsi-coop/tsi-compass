@@ -102,6 +102,7 @@ tr:last-child td{border-bottom:none}
       <a href="platform-business-settings.html" class="subnav">Business Settings</a>
       <a href="platform-managers.html" class="subnav">Managers</a>
       <a href="platform-import.html" class="subnav">Import Data</a>
+      <a href="platform-message-groups.html" class="subnav">Message Groups</a>
       <a href="governance.html">Governance &amp; Policy</a>
       <a href="risks.html">Risk &amp; Vulnerability</a>
       <a href="controls.html">Compliance &amp; Controls</a>
@@ -165,6 +166,8 @@ tr:last-child td{border-bottom:none}
           <option value="ADMIN">Administrator</option>
           <option value="GRC_OFFICER">GRC Officer</option>
           <option value="IT_STAFF">IT Staff</option>
+          <option value="ACCOUNTS_STAFF">Accounts Staff</option>
+          <option value="DATA_CORRECTION_STAFF">Data Correction Staff</option>
           <option value="SUPERVISOR">Manager</option>
           <option value="USER">Employee</option>
         </select>
@@ -175,13 +178,14 @@ tr:last-child td{border-bottom:none}
           <option value="SUSPENDED">Inactive</option>
         </select>
         <input id="f-search" type="search" placeholder="Search by name or email…" style="flex:1;min-width:200px">
+        <button type="button" id="f-unassigned" class="btn sm" onclick="toggleUnassignedFilter()" style="border-color:#f6c660;color:#7c5200;background:#fff8ea">&#9888; <span id="f-unassigned-count">0</span> Unassigned</button>
       </div>
       <table>
         <thead>
-          <tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Recovery Key</th><th></th></tr>
+          <tr><th>Name</th><th>Email</th><th>Role</th><th>Reports To</th><th>Status</th><th>Recovery Key</th><th></th></tr>
         </thead>
         <tbody id="users-tbody">
-          <tr><td colspan="6" style="text-align:center;color:var(--muted);padding:24px">Loading users…</td></tr>
+          <tr><td colspan="7" style="text-align:center;color:var(--muted);padding:24px">Loading users…</td></tr>
         </tbody>
       </table>
       <div class="pagination">
@@ -206,6 +210,8 @@ tr:last-child td{border-bottom:none}
           <option value="ADMIN">Administrator</option>
           <option value="GRC_OFFICER">GRC Officer</option>
           <option value="IT_STAFF">IT Staff</option>
+          <option value="ACCOUNTS_STAFF">Accounts Staff</option>
+          <option value="DATA_CORRECTION_STAFF">Data Correction Staff</option>
           <option value="SUPERVISOR">Manager</option>
           <option value="USER">Employee</option>
         </select>
@@ -236,6 +242,8 @@ tr:last-child td{border-bottom:none}
           <option value="ADMIN">Administrator</option>
           <option value="GRC_OFFICER">GRC Officer</option>
           <option value="IT_STAFF">IT Staff</option>
+          <option value="ACCOUNTS_STAFF">Accounts Staff</option>
+          <option value="DATA_CORRECTION_STAFF">Data Correction Staff</option>
           <option value="SUPERVISOR">Manager</option>
           <option value="USER">Employee</option>
         </select>
@@ -320,7 +328,7 @@ tr:last-child td{border-bottom:none}
 var TOKEN = localStorage.getItem('token');
 if (!TOKEN) window.location.href = '../index.html';
 
-var state = { users: [], page: 1, pageSize: 20 };
+var state = { users: [], page: 1, pageSize: 20, unassignedOnly: false };
 var editId = null, deactivateId = null;
 var searchTimer = null;
 
@@ -328,6 +336,8 @@ var ROLES = {
   ADMIN:       'Administrator',
   GRC_OFFICER: 'GRC Officer',
   IT_STAFF:    'IT Staff',
+  ACCOUNTS_STAFF: 'Accounts Staff',
+  DATA_CORRECTION_STAFF: 'Data Correction Staff',
   SUPERVISOR:  'Manager',
   USER:        'Employee'
 };
@@ -349,12 +359,14 @@ function loadSupervisors() {
 }
 
 function onProvisionRoleChange() {
-  document.getElementById('pu-supervisor-field').style.display =
-    (document.getElementById('pu-role').value === 'USER') ? '' : 'none';
+  var isUser = document.getElementById('pu-role').value === 'USER';
+  document.getElementById('pu-supervisor-field').style.display = isUser ? '' : 'none';
+  document.getElementById('pu-supervisor').required = isUser;
 }
 function onEditRoleChange() {
-  document.getElementById('eu-supervisor-field').style.display =
-    (document.getElementById('eu-role').value === 'USER') ? '' : 'none';
+  var isUser = document.getElementById('eu-role').value === 'USER';
+  document.getElementById('eu-supervisor-field').style.display = isUser ? '' : 'none';
+  document.getElementById('eu-supervisor').required = isUser;
 }
 
 function api(func, body, cb) {
@@ -432,21 +444,33 @@ function loadUsers(page) {
   if (role) params.role = role;
   if (status) params.status = status;
   if (search) params.search = search;
+  if (state.unassignedOnly) params.unassigned_only = true;
 
   document.getElementById('users-tbody').innerHTML =
-    '<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:24px">Loading users…</td></tr>';
+    '<tr><td colspan="7" style="text-align:center;color:var(--muted);padding:24px">Loading users…</td></tr>';
 
   api('list_users', params, function(err, data) {
     if (err) {
       showToast('Failed to load users: ' + err, true);
       document.getElementById('users-tbody').innerHTML =
-        '<tr><td colspan="6" style="text-align:center;color:var(--red);padding:24px">Error loading users.</td></tr>';
+        '<tr><td colspan="7" style="text-align:center;color:var(--red);padding:24px">Error loading users.</td></tr>';
       return;
     }
     state.users = data.users || [];
     renderUsers(state.users);
     renderPagination(data);
+    document.getElementById('f-unassigned-count').textContent = data.unassigned_count || 0;
   });
+}
+
+// USER accounts an admin created without picking a manager - invisible to
+// every Supervisor's Team screen and unmanageable by any of them until
+// fixed (item 7 of the helpdesk plan). Toggles a filter to find them.
+function toggleUnassignedFilter() {
+  state.unassignedOnly = !state.unassignedOnly;
+  var btn = document.getElementById('f-unassigned');
+  btn.style.background = state.unassignedOnly ? '#f6c660' : '#fff8ea';
+  loadUsers(1);
 }
 
 function loadMetrics() {
@@ -512,13 +536,16 @@ function renderUsers(users) {
   var isAdmin = (localStorage.getItem('role') === 'ADMIN');
   var activeAdminCount = users.filter(function(u) { return u.role === 'ADMIN' && u.status === 'ACTIVE'; }).length;
   if (users.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:24px">No users found.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--muted);padding:24px">No users found.</td></tr>';
   } else {
     tbody.innerHTML = users.map(function(u) {
       var name = esc(u.username || u.email);
       var ini = initials(u.username || u.email);
       var avatarBg = u.status === 'SUSPENDED' ? 'var(--muted)' : 'var(--teal)';
       var roleLabel = esc(ROLES[u.role] || u.role || '-');
+      var reportsToCell = u.supervisor_name
+        ? esc(u.supervisor_name)
+        : (u.role === 'USER' ? '<span style="color:var(--red);font-weight:700">&#9888; Unassigned</span>' : '<span style="color:var(--muted)">-</span>');
       var keyCell = isAdmin
         ? '<button class="tbl-action" onclick="openSetKeyModal(\'' + esc(u.id) + '\',\'' + esc(u.username || u.email) + '\')">Password Reset Key</button>'
         : '<span style="color:var(--muted);font-size:11px">-</span>';
@@ -537,6 +564,7 @@ function renderUsers(users) {
         '<td><div class="avatar-cell"><div class="avatar" style="background:' + avatarBg + '">' + esc(ini) + '</div><strong>' + name + '</strong></div></td>' +
         '<td style="color:var(--muted)">' + esc(u.email) + '</td>' +
         '<td>' + roleLabel + '</td>' +
+        '<td>' + reportsToCell + '</td>' +
         '<td>' + statusPill(u.status) + '</td>' +
         '<td>' + keyCell + '</td>' +
         '<td>' + actions + '</td>' +

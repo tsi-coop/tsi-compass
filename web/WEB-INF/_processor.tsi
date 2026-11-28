@@ -31,3 +31,4 @@
 /api/v1/discovery=org.tsicoop.compass.service.v1.DataDiscovery
 /api/v1/tprm=org.tsicoop.compass.service.v1.Tprm
 /api/v1/vendorportal=org.tsicoop.compass.service.v1.VendorPortal
+/api/v1/messagegroups=org.tsicoop.compass.service.v1.MessageGroups
