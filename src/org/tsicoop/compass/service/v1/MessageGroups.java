@@ -10,9 +10,16 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.json.simple.JSONArray;
 import org.json.simple.JSONObject;
 
+import java.io.File;
+import java.io.FileOutputStream;
+import java.security.MessageDigest;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.util.Arrays;
+import java.util.Base64;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -52,6 +59,7 @@ public class MessageGroups implements Action {
                 case "list_my_groups":      OutputProcessor.send(res, 200, listMyGroups(selfId));     break;
                 case "list_group_messages": listGroupMessages(req, res, input, selfId);               break;
                 case "post_group_message":  postGroupMessage(req, res, input, selfId);                break;
+                case "get_group_message_attachment": getGroupMessageAttachment(req, res, input, selfId); break;
                 case "list_all_groups":
                     if (!requireAdmin(req, res, role)) return;
                     OutputProcessor.send(res, 200, listAllGroups());
@@ -181,11 +189,15 @@ public class MessageGroups implements Action {
             }
             // Last 100 messages, oldest first - a thread view, not a paged list.
             // v1 keeps this simple; revisit if a group's history ever outgrows it.
+            // At most one attachment per message (see group_message_attachments),
+            // so a plain LEFT JOIN is enough - no fan-out/aggregation needed.
             p = conn.prepareStatement(
                 "SELECT * FROM (" +
                 "  SELECT gm.id::text, gm.sender_id::text, u.username AS sender_name, gm.body, " +
-                "  TO_CHAR(gm.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at " +
+                "  TO_CHAR(gm.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at, " +
+                "  a.id::text AS attachment_id, a.file_name AS attachment_name " +
                 "  FROM group_messages gm LEFT JOIN users u ON u.id = gm.sender_id " +
+                "  LEFT JOIN group_message_attachments a ON a.message_id = gm.id " +
                 "  WHERE gm.group_id = ? ORDER BY gm.created_at DESC LIMIT 100" +
                 ") t ORDER BY created_at ASC"
             );
@@ -198,6 +210,8 @@ public class MessageGroups implements Action {
                 m.put("sender_name", rs.getString("sender_name"));
                 m.put("body", rs.getString("body"));
                 m.put("created_at", rs.getString("created_at"));
+                m.put("attachment_id", rs.getString("attachment_id"));
+                m.put("attachment_name", rs.getString("attachment_name"));
                 messages.add(m);
             }
         } finally { if (pool != null) try { pool.cleanup(rs, p, conn); } catch (Exception i) {} }
@@ -205,16 +219,47 @@ public class MessageGroups implements Action {
         OutputProcessor.send(res, 200, result);
     }
 
+    // Same allow-list/size limit as ticket and change-request attachments
+    // (Operations.java's ATTACHMENT_EXTENSIONS) - images, PDFs, and common
+    // office docs, kept in sync by hand since each service validates its
+    // own uploads independently.
+    private static final Set<String> ATTACHMENT_EXTENSIONS = new HashSet<>(Arrays.asList(
+        ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx",
+        ".png", ".jpg", ".jpeg", ".gif", ".webp", ".zip", ".txt", ".csv"
+    ));
+    private static final int MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024; // 10 MB
+
     @SuppressWarnings("unchecked")
     private void postGroupMessage(HttpServletRequest req, HttpServletResponse res, JSONObject input, UUID selfId) throws Exception {
         String groupIdStr = (String) input.get("group_id");
         String body = (String) input.get("body");
-        if (isBlank(groupIdStr) || isBlank(body)) {
-            OutputProcessor.errorResponse(res, 400, "Bad Request", "group_id and body are required", req.getRequestURI()); return;
+        String fileName = (String) input.get("file_name");
+        String fileData = (String) input.get("file_data");
+        boolean hasFile = !isBlank(fileName) && !isBlank(fileData);
+        if (isBlank(groupIdStr) || (isBlank(body) && !hasFile)) {
+            OutputProcessor.errorResponse(res, 400, "Bad Request", "group_id and (body or a file) are required", req.getRequestURI()); return;
         }
         UUID groupId;
         try { groupId = UUID.fromString(groupIdStr); }
         catch (Exception e) { OutputProcessor.errorResponse(res, 400, "Bad Request", "group_id must be a valid id", req.getRequestURI()); return; }
+
+        String safeName = null; String ext = null; byte[] fileBytes = null;
+        if (hasFile) {
+            safeName = new File(fileName).getName();
+            int dot = safeName.lastIndexOf('.');
+            ext = dot >= 0 ? safeName.substring(dot).toLowerCase() : "";
+            if (!ATTACHMENT_EXTENSIONS.contains(ext)) {
+                OutputProcessor.errorResponse(res, 400, "Bad Request", "File type not allowed: " + ext, req.getRequestURI()); return;
+            }
+            String raw = fileData.contains(",") ? fileData.substring(fileData.indexOf(',') + 1) : fileData;
+            try { fileBytes = Base64.getDecoder().decode(raw.trim()); }
+            catch (Exception e) { OutputProcessor.errorResponse(res, 400, "Bad Request", "Invalid base64 content", req.getRequestURI()); return; }
+            if (fileBytes.length > MAX_ATTACHMENT_BYTES) {
+                OutputProcessor.errorResponse(res, 400, "Bad Request",
+                    "File exceeds the " + (MAX_ATTACHMENT_BYTES / (1024 * 1024)) + "MB attachment size limit", req.getRequestURI());
+                return;
+            }
+        }
 
         PoolDB pool = null; Connection conn = null; PreparedStatement p = null; ResultSet rs = null;
         String groupName = null; String newId = null;
@@ -232,18 +277,79 @@ public class MessageGroups implements Action {
             rs = null; p = null;
 
             p = conn.prepareStatement("INSERT INTO group_messages (group_id, sender_id, body) VALUES (?, ?, ?) RETURNING id::text");
-            p.setObject(1, groupId); p.setObject(2, selfId); p.setString(3, body.trim());
+            p.setObject(1, groupId); p.setObject(2, selfId); p.setString(3, body == null ? "" : body.trim());
             rs = p.executeQuery();
             if (rs.next()) newId = rs.getString(1);
+            try { pool.cleanup(rs, p, null); } catch (Exception ignored) {}
+            rs = null; p = null;
+
+            if (hasFile && newId != null) {
+                MessageDigest digest = MessageDigest.getInstance("SHA-256");
+                byte[] hash = digest.digest(fileBytes);
+                StringBuilder sb = new StringBuilder();
+                for (byte b : hash) { String h = Integer.toHexString(0xff & b); if (h.length() == 1) sb.append('0'); sb.append(h); }
+                String checksum = sb.toString();
+
+                String uploadDir = System.getenv("TSI_EXPORT_PATH");
+                if (isBlank(uploadDir)) uploadDir = System.getProperty("user.home") + "/.tsi-compass/exports";
+                File dir = new File(uploadDir + "/group_message_attachments");
+                if (!dir.exists() && !dir.mkdirs()) {
+                    OutputProcessor.errorResponse(res, 500, "Internal Error", "Cannot create upload directory", req.getRequestURI()); return;
+                }
+                File dest = new File(dir, UUID.randomUUID().toString() + ext);
+                try (FileOutputStream fos = new FileOutputStream(dest)) { fos.write(fileBytes); }
+
+                p = conn.prepareStatement(
+                    "INSERT INTO group_message_attachments (message_id, file_name, file_path, sha256_checksum, uploaded_by) " +
+                    "VALUES (?::uuid, ?, ?, ?, ?)"
+                );
+                p.setString(1, newId); p.setString(2, safeName);
+                p.setString(3, dest.getAbsolutePath()); p.setString(4, checksum); p.setObject(5, selfId);
+                p.executeUpdate();
+            }
         } finally { if (pool != null) try { pool.cleanup(rs, p, conn); } catch (Exception i) {} }
 
         JSONObject result = new JSONObject(); result.put("success", true); result.put("id", newId);
         OutputProcessor.send(res, 200, result);
 
         String senderName = InputProcessor.getName(req);
+        String notifyBody = isBlank(body) ? "sent an attachment" : body.trim();
         Notification.emitToGroup(groupId, "GROUP_MESSAGE_POSTED", groupName,
-            (isBlank(senderName) ? "Someone" : senderName) + ": " + body.trim(),
+            (isBlank(senderName) ? "Someone" : senderName) + ": " + notifyBody,
             "message-groups.html", groupId, selfId);
+    }
+
+    @SuppressWarnings("unchecked")
+    private void getGroupMessageAttachment(HttpServletRequest req, HttpServletResponse res, JSONObject input, UUID selfId) throws Exception {
+        String id = (String) input.get("id");
+        if (isBlank(id)) { OutputProcessor.errorResponse(res, 400, "Bad Request", "id is required", req.getRequestURI()); return; }
+
+        PoolDB pool = null; Connection conn = null; PreparedStatement p = null; ResultSet rs = null;
+        try {
+            pool = new PoolDB(); conn = pool.getConnection();
+            p = conn.prepareStatement(
+                "SELECT a.file_name, a.file_path, gm.group_id::text FROM group_message_attachments a " +
+                "JOIN group_messages gm ON gm.id = a.message_id WHERE a.id = ?::uuid"
+            );
+            p.setString(1, id);
+            rs = p.executeQuery();
+            if (!rs.next()) { OutputProcessor.errorResponse(res, 404, "Not Found", "Attachment not found", req.getRequestURI()); return; }
+            String fileName = rs.getString("file_name");
+            String filePath = rs.getString("file_path");
+            UUID groupId = UUID.fromString(rs.getString("group_id"));
+            if (!isMember(conn, groupId, selfId)) {
+                OutputProcessor.errorResponse(res, 403, "Forbidden", "You are not a member of this group", req.getRequestURI()); return;
+            }
+            File file = new File(filePath);
+            if (!file.exists() || !file.isFile()) {
+                OutputProcessor.errorResponse(res, 404, "Not Found", "File not found on server", req.getRequestURI()); return;
+            }
+            byte[] bytes = java.nio.file.Files.readAllBytes(file.toPath());
+            JSONObject result = new JSONObject(); result.put("success", true);
+            result.put("file_name", fileName);
+            result.put("file_data", Base64.getEncoder().encodeToString(bytes));
+            OutputProcessor.send(res, 200, result);
+        } finally { if (pool != null) try { pool.cleanup(rs, p, conn); } catch (Exception i) {} }
     }
 
     // -------------------------------------------------------------------------

@@ -102,7 +102,7 @@ tr:last-child td{border-bottom:none}
       <a href="platform-business-settings.html" class="subnav">Business Settings</a>
       <a href="platform-managers.html" class="subnav">Managers</a>
       <a href="platform-import.html" class="subnav">Import Data</a>
-      <a href="platform-message-groups.html" class="subnav">Message Groups</a>
+      <a href="platform-message-groups.html" class="subnav">Message Group Config</a>
       <a href="governance.html">Governance &amp; Policy</a>
       <a href="risks.html">Risk &amp; Vulnerability</a>
       <a href="controls.html">Compliance &amp; Controls</a>
@@ -163,13 +163,6 @@ tr:last-child td{border-bottom:none}
       <div class="filter-bar">
         <select id="f-role">
           <option value="">All Roles</option>
-          <option value="ADMIN">Administrator</option>
-          <option value="GRC_OFFICER">GRC Officer</option>
-          <option value="IT_STAFF">IT Staff</option>
-          <option value="ACCOUNTS_STAFF">Accounts Staff</option>
-          <option value="DATA_CORRECTION_STAFF">Data Correction Staff</option>
-          <option value="SUPERVISOR">Manager</option>
-          <option value="USER">Employee</option>
         </select>
         <select id="f-status">
           <option value="">All Statuses</option>
@@ -207,13 +200,6 @@ tr:last-child td{border-bottom:none}
       <div class="form-field"><label class="form-label">Role</label>
         <select class="form-select" id="pu-role" required onchange="onProvisionRoleChange()">
           <option value="">Select role…</option>
-          <option value="ADMIN">Administrator</option>
-          <option value="GRC_OFFICER">GRC Officer</option>
-          <option value="IT_STAFF">IT Staff</option>
-          <option value="ACCOUNTS_STAFF">Accounts Staff</option>
-          <option value="DATA_CORRECTION_STAFF">Data Correction Staff</option>
-          <option value="SUPERVISOR">Manager</option>
-          <option value="USER">Employee</option>
         </select>
       </div>
       <div class="form-field" id="pu-supervisor-field" style="display:none"><label class="form-label">Reports To (Manager)</label>
@@ -239,13 +225,6 @@ tr:last-child td{border-bottom:none}
       <div class="form-field"><label class="form-label">Work Email</label><input class="form-input" id="eu-email" type="email" required></div>
       <div class="form-field"><label class="form-label">Role</label>
         <select class="form-select" id="eu-role" onchange="onEditRoleChange()">
-          <option value="ADMIN">Administrator</option>
-          <option value="GRC_OFFICER">GRC Officer</option>
-          <option value="IT_STAFF">IT Staff</option>
-          <option value="ACCOUNTS_STAFF">Accounts Staff</option>
-          <option value="DATA_CORRECTION_STAFF">Data Correction Staff</option>
-          <option value="SUPERVISOR">Manager</option>
-          <option value="USER">Employee</option>
         </select>
       </div>
       <div class="form-field" id="eu-supervisor-field" style="display:none"><label class="form-label">Reports To (Manager)</label>
@@ -332,15 +311,34 @@ var state = { users: [], page: 1, pageSize: 20, unassignedOnly: false };
 var editId = null, deactivateId = null;
 var searchTimer = null;
 
-var ROLES = {
-  ADMIN:       'Administrator',
-  GRC_OFFICER: 'GRC Officer',
-  IT_STAFF:    'IT Staff',
-  ACCOUNTS_STAFF: 'Accounts Staff',
-  DATA_CORRECTION_STAFF: 'Data Correction Staff',
-  SUPERVISOR:  'Manager',
-  USER:        'Employee'
-};
+var roles = []; // [{role, label, ...}], loaded from list_roles_summary
+
+function roleLabel(role) {
+  var r = roles.filter(function(x) { return x.role === role; })[0];
+  return (r && r.label) || role || '-';
+}
+
+// Populates the filter bar, Provision, and Edit role dropdowns from the
+// live role catalog (db/27_dynamic_roles.sql) instead of a hardcoded list,
+// so a role created via Roles & Permissions shows up here automatically.
+// VENDOR is excluded - vendor accounts are provisioned through the vendor
+// portal, not here (matches the server-side rejection in Platform.java).
+function loadRoles() {
+  api('list_roles_summary', {}, function(err, data) {
+    if (err) return;
+    roles = (data.roles || []).filter(function(r) { return r.role !== 'VENDOR'; });
+    var options = roles.map(function(r) { return '<option value="' + esc(r.role) + '">' + esc(r.label) + '</option>'; }).join('');
+
+    var f = document.getElementById('f-role');
+    if (f) f.innerHTML = '<option value="">All Roles</option>' + options;
+
+    var pu = document.getElementById('pu-role');
+    if (pu) pu.innerHTML = '<option value="">Select role…</option>' + options;
+
+    var eu = document.getElementById('eu-role');
+    if (eu) eu.innerHTML = options;
+  });
+}
 
 var supervisors = [];
 
@@ -542,7 +540,7 @@ function renderUsers(users) {
       var name = esc(u.username || u.email);
       var ini = initials(u.username || u.email);
       var avatarBg = u.status === 'SUSPENDED' ? 'var(--muted)' : 'var(--teal)';
-      var roleLabel = esc(ROLES[u.role] || u.role || '-');
+      var roleLbl = esc(roleLabel(u.role));
       var reportsToCell = u.supervisor_name
         ? esc(u.supervisor_name)
         : (u.role === 'USER' ? '<span style="color:var(--red);font-weight:700">&#9888; Unassigned</span>' : '<span style="color:var(--muted)">-</span>');
@@ -563,7 +561,7 @@ function renderUsers(users) {
       return '<tr>' +
         '<td><div class="avatar-cell"><div class="avatar" style="background:' + avatarBg + '">' + esc(ini) + '</div><strong>' + name + '</strong></div></td>' +
         '<td style="color:var(--muted)">' + esc(u.email) + '</td>' +
-        '<td>' + roleLabel + '</td>' +
+        '<td>' + roleLbl + '</td>' +
         '<td>' + reportsToCell + '</td>' +
         '<td>' + statusPill(u.status) + '</td>' +
         '<td>' + keyCell + '</td>' +
@@ -751,6 +749,7 @@ document.getElementById('f-search').addEventListener('input', function() {
   loadMetrics();
   loadUsers(1);
   loadSupervisors();
+  loadRoles();
 })();
 </script>
 </body>

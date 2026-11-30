@@ -365,15 +365,10 @@ function loadAll(){
   });
   api('list_ticket_categories',{},function(err,d){
     if(err)return;
-    var all=d.categories||[];
-    // A team-scoped role only files/sees tickets under its own team's
-    // categories (db/25_ticket_team_routing.sql) - offering IT's or another
-    // team's categories here would create a ticket that role can never see
-    // again in its own queue. ADMIN/GRC_OFFICER keep every category, same
-    // as their unrestricted ticket-queue visibility.
-    var TEAM_CODE={IT_STAFF:'IT',ACCOUNTS_STAFF:'ACCOUNTS',DATA_CORRECTION_STAFF:'DATA_CORRECTION'};
-    var myTeam=TEAM_CODE[localStorage.getItem('role')];
-    state.categories=myTeam?all.filter(function(c){return c.owning_team===myTeam;}):all;
+    // Scoping to the caller's own role (or no scoping at all for
+    // ADMIN/GRC_OFFICER) is done server-side now, from the roles table
+    // (db/27_dynamic_roles.sql) - see Operations.java's listTicketCategories.
+    state.categories=d.categories||[];
     var filterSel=document.getElementById('f-category');
     state.categories.forEach(function(c){var o=document.createElement('option');o.value=c.id;o.textContent=c.name;filterSel.appendChild(o);});
     ['add-category','edit-category'].forEach(function(id){
@@ -498,13 +493,17 @@ document.querySelectorAll('.modal-overlay').forEach(function(o){o.addEventListen
   if(nm)nm.textContent=n;if(ro)ro.textContent=r;
   if(av){var i=n.trim().split(/\s+/).map(function(w){return w[0];}).join('').slice(0,2).toUpperCase();av.textContent=i||'U';}
 
-  // Reuse this same page for every team's queue (IT, Accounts, Data
-  // Correction - see db/25_ticket_team_routing.sql): relabel it for roles
-  // scoped to a team other than IT, and promote the nav link out of "IT
-  // Operations" subnav since those roles have no access to the rest of IT
-  // Operations and would otherwise see an orphaned subnav item.
-  var TEAM_LABEL = { ACCOUNTS_STAFF: 'Accounts', DATA_CORRECTION_STAFF: 'Data Correction' };
-  var team = TEAM_LABEL[r];
+  // Reuse this same page for every team-scoped role's queue (IT, and any
+  // role created via Roles & Permissions - see db/27_dynamic_roles.sql):
+  // relabel it for roles other than ADMIN/GRC_OFFICER/IT_STAFF, and promote
+  // the nav link out of "IT Operations" subnav since those roles have no
+  // access to the rest of IT Operations and would otherwise see an orphaned
+  // subnav item. This page has no access to the Platform module (and so
+  // can't fetch the role's real label from list_roles_summary), hence the
+  // title-cased fallback rather than a lookup.
+  var team = (r !== 'ADMIN' && r !== 'GRC_OFFICER' && r !== 'IT_STAFF')
+    ? r.replace(/_STAFF$/, '').split('_').map(function(w){return w.charAt(0)+w.slice(1).toLowerCase();}).join(' ')
+    : null;
   if (team) {
     document.getElementById('helpdesk-breadcrumb').innerHTML = team + ' Tickets';
     document.getElementById('helpdesk-eyebrow').textContent = team;

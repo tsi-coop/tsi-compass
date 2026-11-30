@@ -12,16 +12,23 @@
   if (approvals) approvals.style.display = '';
 }());
 
-// "Message Groups" is a single page shared by every shell (console and
-// self-service - see web/message-groups.html), visible to every role here
+// "Message Groups" is its own real page within this shell (web/selfservice/
+// message-groups.html - a sibling console copy lives at
+// web/console/message-groups.html), visible to every role here
 // unconditionally (USER and SUPERVISOR both have messagegroups:WRITE).
-// Injected here rather than hand-edited into all 8 self-service pages, so
-// it stays in exactly one place.
+// The nav link is injected here rather than hand-edited into all 8
+// self-service pages, so it stays in exactly one place. Inserted right
+// after the first nav link (My Requests) so it's a prominent top item in
+// the topbar, not whatever happens to be last after Policies/Training/the
+// Supervisor-only links.
 (function () {
   var nav = document.querySelector('.nav');
   if (!nav) return;
   var link = document.createElement('a');
-  link.href = '../message-groups.html';
+  link.href = 'message-groups.html';
   link.textContent = 'Message Groups';
-  nav.appendChild(link);
+  var here = window.location.pathname.split('/').pop().split('?')[0];
+  if (here === 'message-groups.html') link.className = 'active';
+  var first = nav.querySelector('a');
+  if (first) nav.insertBefore(link, first.nextSibling); else nav.appendChild(link);
 }());

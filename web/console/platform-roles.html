@@ -97,7 +97,7 @@ tr:last-child td{border-bottom:none}
       <a href="platform-business-settings.html" class="subnav">Business Settings</a>
       <a href="platform-managers.html" class="subnav">Managers</a>
       <a href="platform-import.html" class="subnav">Import Data</a>
-      <a href="platform-message-groups.html" class="subnav">Message Groups</a>
+      <a href="platform-message-groups.html" class="subnav">Message Group Config</a>
       <a href="governance.html">Governance &amp; Policy</a>
       <a href="risks.html">Risk &amp; Vulnerability</a>
       <a href="controls.html">Compliance &amp; Controls</a>
@@ -184,19 +184,9 @@ tr:last-child td{border-bottom:none}
   <div class="modal-box">
     <div class="modal-head"><h2>Add New Role</h2><button class="modal-close" onclick="closeModal('modal-add-role')">&#x2715;</button></div>
     <form onsubmit="submitAddRole(event)">
-      <div class="form-field"><label class="form-label">Role Name</label><input class="form-input" placeholder="e.g. Data Privacy Officer" required></div>
-      <div class="form-row">
-        <div class="form-field"><label class="form-label">Access Level</label>
-          <select class="form-select"><option>Full Admin</option><option>Scoped Admin</option><option>Read + Write</option><option>Read Only</option><option>Custom</option></select>
-        </div>
-        <div class="form-field"><label class="form-label">Department</label>
-          <select class="form-select"><option value="">All Departments</option><option>IT Department</option><option>Compliance &amp; Risk</option><option>Finance</option><option>Operations</option><option>HR</option></select>
-        </div>
-      </div>
-      <div class="form-field"><label class="form-label">Description</label><textarea class="form-textarea" placeholder="Brief description of this role's responsibilities and access scope"></textarea></div>
-      <div class="form-field"><label class="form-label">Copy Permissions From (optional)</label>
-        <select class="form-select"><option value="">Start from blank</option><option>Compliance Officer</option><option>Risk Analyst</option><option>Internal Auditor</option><option>Department Manager</option></select>
-      </div>
+      <div class="form-field"><label class="form-label">Role Name</label><input id="ar-label" class="form-input" placeholder="e.g. Facilities Staff" required></div>
+      <div class="form-field"><label class="form-label">Description</label><textarea id="ar-description" class="form-textarea" placeholder="Brief description of this role's responsibilities and access scope"></textarea></div>
+      <p style="margin:0 0 12px;font-size:12px;color:var(--muted)">New roles start with Helpdesk and Message Groups access only. Use <strong>Edit Permissions</strong> after creating the role to grant access to other modules.</p>
       <div class="modal-footer">
         <button type="button" class="cancel-btn" onclick="closeModal('modal-add-role')">Cancel</button>
         <button type="submit" class="btn primary">Create Role</button>
@@ -246,21 +236,13 @@ if (!TOKEN) { window.location.replace('../index.html'); }
 // State cache
 var state = { roles: [], permissions: [] };
 
-// Role metadata (labels and descriptions only — pills are computed dynamically)
-var ROLE_META = {
-  ADMIN:       { label: 'Administrator', desc: 'Full platform access; manages users, org structure, and all modules' },
-  GRC_OFFICER: { label: 'GRC Officer',   desc: 'Manages governance, risk, controls and compliance across all GRC modules' },
-  IT_STAFF:    { label: 'IT Staff',      desc: 'Manages IT operations, incidents and helpdesk; no GRC module access' },
-  SUPERVISOR:  { label: 'Manager',    desc: 'Business-side manager; provisions and manages their own team of employees and approves/rejects their tickets and change requests through the self-service portal' },
-  USER:        { label: 'Employee', desc: 'Provisioned by an Admin or Manager; submits tickets/changes and completes attestations/training through the self-service portal only' },
-  ACCOUNTS_STAFF:         { label: 'Accounts Staff',         desc: 'Manages helpdesk tickets routed to the Accounts team only; no access to other IT Operations features' },
-  DATA_CORRECTION_STAFF:  { label: 'Data Correction Staff',  desc: 'Manages helpdesk tickets routed to the Data Correction team only; no access to other IT Operations features' }
-};
-
-// Return display label for a role key
+// Return display label for a role key, from the roles already loaded into
+// state (list_roles_summary now returns label/description per role - see
+// db/27_dynamic_roles.sql). Falls back to title-casing the code itself only
+// if the role is somehow missing from state (shouldn't happen in practice).
 function roleLabel(role) {
-  var meta = ROLE_META[role];
-  if (meta) return meta.label;
+  var r = state.roles.filter(function(x) { return x.role === role; })[0];
+  if (r && r.label) return r.label;
   return role.split('_').map(function(w) { return w.charAt(0) + w.slice(1).toLowerCase(); }).join(' ');
 }
 
@@ -337,10 +319,9 @@ function renderRoles() {
   }
   var html = '';
   state.roles.forEach(function(r) {
-    var meta = ROLE_META[r.role] || { label: roleLabel(r.role), desc: '' };
     html += '<tr>';
-    html += '<td><strong>' + meta.label + '</strong></td>';
-    html += '<td style="color:var(--muted);font-size:12px">' + meta.desc + '</td>';
+    html += '<td><strong>' + roleLabel(r.role) + '</strong></td>';
+    html += '<td style="color:var(--muted);font-size:12px">' + (r.description || '') + '</td>';
     html += '<td>' + (r.user_count != null ? r.user_count : '-') + '</td>';
     html += '<td>' + computeAccessLevel(r.role) + '</td>';
     html += '<td><button class="tbl-action" onclick="openEditPermissions(\'' + r.role + '\')">Edit Permissions</button></td>';
@@ -440,11 +421,26 @@ function submitEditPermissions(e) {
   });
 }
 
-// Submit Add Role — custom roles not supported
+// Submit Add Role
 function submitAddRole(e) {
   e.preventDefault();
-  closeModal('modal-add-role');
-  showToast('Custom roles are not supported in this version.');
+  var label = document.getElementById('ar-label').value.trim();
+  var description = document.getElementById('ar-description').value.trim();
+  if (!label) return;
+
+  var btn = e.submitter;
+  var orig = btn ? btn.textContent : '';
+  if (btn) { btn.textContent = 'Creating…'; btn.disabled = true; }
+
+  api('add_role', { label: label, description: description }, function(err) {
+    if (btn) { btn.textContent = orig; btn.disabled = false; }
+    if (err) { showToast(err, true); return; }
+    document.getElementById('ar-label').value = '';
+    document.getElementById('ar-description').value = '';
+    closeModal('modal-add-role');
+    showToast('Role created.');
+    loadAll();
+  });
 }
 
 // Coordinate: render only when both API calls have returned

@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TSI Compass – Message Groups</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&display=swap');
+:root{--ink:#172033;--muted:#607086;--line:#d9e2ec;--wash:#f3f7f8;--teal:#006a67;--blue:#2457a6;--amber:#b7791f;--green:#27794f;--red:#b42318}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;font-family:Inter,ui-sans-serif,system-ui,sans-serif;color:var(--ink);background:var(--wash)}
+a{color:inherit;text-decoration:none}
+.app{display:grid;grid-template-columns:260px 1fr;min-height:100vh}
+.side{background:#fff;border-right:1px solid var(--line);padding:22px;display:flex;flex-direction:column;gap:20px;position:sticky;top:0;height:100vh;overflow-y:auto}
+.brand{display:flex;align-items:center;gap:12px;font-size:18px;font-weight:800}
+.mark{width:36px;height:36px;border-radius:8px;background:var(--teal);color:#fff;display:grid;place-items:center;font-weight:900;font-size:13px;flex-shrink:0}
+.nav{display:grid;gap:2px}
+.nav a{padding:9px 12px;border-radius:6px;color:var(--muted);font-size:13px;font-weight:600}
+.nav a:hover,.nav a.active{background:#eaf5f3;color:var(--teal);font-weight:700}
+.nav a.subnav{padding:6px 10px 6px 28px;font-size:12px;font-weight:600}
+.nav a.subnav.active,.nav a.subnav:hover{background:#eaf5f3;color:var(--teal);font-weight:700}
+.side-foot{margin-top:auto;border-top:1px solid var(--line);padding-top:14px}
+.main{padding:32px;display:flex;flex-direction:column;min-height:100vh}
+.page-header{margin-bottom:20px}
+.eyebrow{color:var(--teal);font-size:11px;font-weight:900;text-transform:uppercase;letter-spacing:.14em;margin-bottom:6px}
+h1{font-size:26px;line-height:1.2;margin:0 0 4px;font-weight:900}
+.subtitle{color:var(--muted);font-size:13.5px;line-height:1.6;margin:0}
+.mobilebar{display:none;background:#fff;border-bottom:1px solid var(--line);padding:12px 18px;align-items:center;justify-content:space-between}
+.thread-card{flex:1;background:#fff;border:1px solid var(--line);border-radius:10px;overflow:hidden;display:grid;grid-template-columns:240px 1fr;min-height:0}
+.group-list{border-right:1px solid var(--line);overflow-y:auto}
+.group-list-head{padding:14px 16px;font-size:11px;font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:.08em;border-bottom:1px solid var(--line)}
+.group-item{display:block;padding:12px 16px;font-size:13.5px;font-weight:600;color:var(--ink);border-bottom:1px solid #f0f4f8;cursor:pointer;background:none;width:100%;text-align:left;border-left:3px solid transparent}
+.group-item:hover{background:var(--wash)}
+.group-item.active{background:#eaf5f3;border-left-color:var(--teal);color:var(--teal);font-weight:800}
+.group-item .pill{display:inline-block;margin-left:6px;font-size:9.5px;font-weight:800;color:var(--muted);text-transform:uppercase}
+.thread-wrap{display:flex;flex-direction:column;min-height:0}
+.thread-head{padding:14px 20px;border-bottom:1px solid var(--line)}
+.thread-head h2{margin:0;font-size:15px;font-weight:900}
+.thread-body{flex:1;overflow-y:auto;padding:20px;display:flex;flex-direction:column;gap:14px;min-height:320px}
+.msg{max-width:560px}
+.msg .meta{font-size:11px;font-weight:700;color:var(--muted);margin-bottom:3px}
+.msg .meta .me{color:var(--teal)}
+.msg .bubble{background:var(--wash);border:1px solid var(--line);border-radius:10px;padding:10px 14px;font-size:13.5px;line-height:1.5;white-space:pre-wrap;word-break:break-word}
+.msg.own .bubble{background:#eaf5f3;border-color:#cfe8e5}
+.empty{color:var(--muted);font-size:13px;text-align:center;padding:40px 0}
+.composer{border-top:1px solid var(--line);padding:14px 20px;display:flex;flex-direction:column;gap:8px}
+.composer-row{display:flex;gap:10px;align-items:flex-end}
+.composer textarea{flex:1;resize:none;height:44px;max-height:120px;border:1px solid var(--line);border-radius:8px;padding:10px 12px;font:inherit;font-size:13.5px;outline:none}
+.composer textarea:focus{border-color:var(--teal)}
+.composer button{height:44px;padding:0 18px;border-radius:8px;border:none;background:var(--teal);color:#fff;font-weight:700;font-size:13px;cursor:pointer}
+.composer button:disabled{opacity:.5;cursor:not-allowed}
+.attach-btn{height:44px;width:44px;flex-shrink:0;border-radius:8px;border:1px solid var(--line);background:#fff;color:var(--muted);font-size:17px;cursor:pointer}
+.attach-btn:hover{border-color:#b2d8d7;color:var(--teal)}
+.attach-preview{display:none;align-items:center;gap:8px;font-size:12px;color:var(--muted);background:var(--wash);border:1px solid var(--line);border-radius:6px;padding:6px 10px;width:fit-content}
+.attach-preview button{height:auto;padding:0;background:none;border:none;color:var(--red);font-weight:700;font-size:12px;cursor:pointer}
+.attachment-chip{display:inline-flex;align-items:center;gap:6px;background:var(--wash);border:1px solid var(--line);border-radius:6px;padding:6px 10px;font-size:12.5px;font-weight:700;color:var(--teal);cursor:pointer;margin-top:6px}
+.attachment-chip:hover{border-color:#b2d8d7}
+@media(max-width:980px){.app{grid-template-columns:1fr}.side{display:none}.mobilebar{display:flex}.main{padding:20px}}
+@media(max-width:700px){.thread-card{grid-template-columns:1fr}.group-list{display:none}}
+</style>
+</head>
+<body>
+<header class="mobilebar">
+  <a class="brand" href="../index.html"><span class="mark">TC</span><span>TSI Compass</span></a>
+</header>
+<div class="app">
+  <aside class="side">
+    <a class="brand" href="../index.html"><span class="mark">TC</span><span>TSI Compass</span></a>
+    <nav class="nav">
+      <a href="dashboard.html">Executive Dashboard</a>
+      <a href="platform.html">Platform &amp; Access</a>
+      <a href="governance.html">Governance &amp; Policy</a>
+      <a href="risks.html">Risk &amp; Vulnerability</a>
+      <a href="controls.html">Compliance &amp; Controls</a>
+      <a href="evidence.html">Audit &amp; Evidence</a>
+      <a href="operations.html">IT Operations</a>
+      <a href="data-governance.html">Data Governance</a>
+      <a href="incidents.html">Incidents &amp; Awareness</a>
+      <a href="reports.html">Reports &amp; Exports</a>
+    </nav>
+    <div class="side-foot">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px">
+        <div id="user-avatar" style="width:32px;height:32px;border-radius:50%;background:var(--teal);color:#fff;display:grid;place-items:center;font-weight:900;font-size:12px;flex-shrink:0">DA</div>
+        <div style="min-width:0;flex:1">
+          <div id="user-name" style="font-size:13px;font-weight:700;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Demo Administrator</div>
+          <div id="user-role" style="font-size:11px;color:var(--muted)">Admin</div>
+        </div>
+      </div>
+      <a href="../index.html" onclick="localStorage.clear();return true;" style="display:flex;align-items:center;gap:6px;padding:8px 12px;border-radius:6px;color:#b42318;font-size:12px;font-weight:700;border:1px solid #fde8e8;background:#fef2f2;text-decoration:none">
+        <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+        Sign Out
+      </a>
+    </div>
+  </aside>
+
+  <main class="main">
+    <div class="page-header">
+      <div class="eyebrow">Message Groups</div>
+      <h1>Message Groups</h1>
+      <p class="subtitle">Focused threads for specific people - set up by your admin under Message Group Config. Every user is also in "All Group" automatically.</p>
+    </div>
+
+    <div class="thread-card">
+      <nav class="group-list">
+        <div class="group-list-head">Groups</div>
+        <div id="group-items"><div style="padding:16px;color:var(--muted);font-size:13px">Loading…</div></div>
+      </nav>
+      <div class="thread-wrap">
+        <div class="thread-head"><h2 id="thread-title">Select a group</h2></div>
+        <div class="thread-body" id="thread-body"><div class="empty">Select a group on the left to see its messages.</div></div>
+        <form class="composer" id="composer" style="display:none" onsubmit="sendMessage(event)">
+          <div class="attach-preview" id="attach-preview">
+            <span>&#128206;</span><span id="attach-preview-name"></span>
+            <button type="button" onclick="clearAttachment()">Remove</button>
+          </div>
+          <div class="composer-row">
+            <input type="file" id="attach-input" style="display:none" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.png,.jpg,.jpeg,.gif,.webp,.zip,.txt,.csv" onchange="onAttachmentChosen()">
+            <button type="button" class="attach-btn" title="Attach a file" onclick="document.getElementById('attach-input').click()">&#128206;</button>
+            <textarea id="msg-input" placeholder="Write a message…"></textarea>
+            <button type="submit" id="send-btn">Send</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script src="rbac.js"></script>
+<script src="notifications.js"></script>
+<script>
+var TOKEN = localStorage.getItem('token');
+if (!TOKEN) { window.location.replace('../index.html'); }
+
+(function() {
+  var n = localStorage.getItem('username') || '';
+  var r = localStorage.getItem('role') || '';
+  var av = document.getElementById('user-avatar');
+  var nm = document.getElementById('user-name');
+  var ro = document.getElementById('user-role');
+  if (nm) nm.textContent = n || 'Demo Administrator';
+  if (ro) ro.textContent = r || 'Admin';
+  if (av) { var i = (n||'DA').trim().split(/\s+/).map(function(w){return w[0];}).join('').slice(0,2).toUpperCase(); av.textContent = i||'U'; }
+})();
+
+var ME = localStorage.getItem('username') || '';
+var state = { groups: [], activeGroupId: null };
+
+function api(func, body, cb) {
+  fetch('/api/v1/messagegroups', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + TOKEN },
+    body: JSON.stringify(Object.assign({ _func: func }, body || {}))
+  })
+  .then(function(r) {
+    if (r.status === 401) { localStorage.clear(); window.location.replace('../index.html'); return null; }
+    return r.json();
+  })
+  .then(function(d) {
+    if (!d) return;
+    if (!d.success) { cb(d.message || d.error || 'Error', null); return; }
+    cb(null, d);
+  })
+  .catch(function(e) { cb(e.message, null); });
+}
+
+function esc(s) { return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+function fmtDateTime(s) {
+  if (!s) return '-';
+  try { return new Date(s).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); }
+  catch (e) { return s; }
+}
+
+function loadGroups() {
+  api('list_my_groups', {}, function(err, d) {
+    var el = document.getElementById('group-items');
+    if (err) { el.innerHTML = '<div style="padding:16px;color:#b42318;font-size:13px">Failed to load groups.</div>'; return; }
+    state.groups = d.groups || [];
+    if (!state.groups.length) { el.innerHTML = '<div style="padding:16px;color:var(--muted);font-size:13px">No groups yet.</div>'; return; }
+    el.innerHTML = state.groups.map(function(g) {
+      return '<button type="button" class="group-item' + (g.id === state.activeGroupId ? ' active' : '') + '" onclick="selectGroup(\'' + g.id + '\')">' +
+        esc(g.name) + (g.is_default ? '<span class="pill">Everyone</span>' : '') +
+        '</button>';
+    }).join('');
+    if (!state.activeGroupId && state.groups.length) selectGroup(state.groups[0].id);
+  });
+}
+
+function selectGroup(id) {
+  state.activeGroupId = id;
+  var g = state.groups.find(function(x) { return x.id === id; });
+  document.getElementById('thread-title').textContent = g ? g.name : 'Group';
+  document.getElementById('composer').style.display = 'flex';
+  document.querySelectorAll('.group-item').forEach(function(b, i) {
+    b.classList.toggle('active', state.groups[i] && state.groups[i].id === id);
+  });
+  loadMessages();
+}
+
+function loadMessages() {
+  var body = document.getElementById('thread-body');
+  body.innerHTML = '<div class="empty">Loading…</div>';
+  api('list_group_messages', { group_id: state.activeGroupId }, function(err, d) {
+    if (err) { body.innerHTML = '<div class="empty" style="color:#b42318">Failed to load messages.</div>'; return; }
+    var messages = d.messages || [];
+    if (!messages.length) { body.innerHTML = '<div class="empty">No messages yet. Be the first to post.</div>'; return; }
+    body.innerHTML = messages.map(function(m) {
+      var own = m.sender_name === ME;
+      var bubble = m.body ? '<div class="bubble">' + esc(m.body) + '</div>' : '';
+      var attachment = m.attachment_id
+        ? '<div class="attachment-chip" onclick="downloadAttachment(\'' + esc(m.attachment_id) + '\',\'' + esc(m.attachment_name) + '\')">&#128206; ' + esc(m.attachment_name) + '</div>'
+        : '';
+      return '<div class="msg' + (own ? ' own' : '') + '">' +
+        '<div class="meta">' + (own ? '<span class="me">You</span>' : esc(m.sender_name || 'Unknown')) + ' &middot; ' + fmtDateTime(m.created_at) + '</div>' +
+        bubble + attachment +
+        '</div>';
+    }).join('');
+    body.scrollTop = body.scrollHeight;
+  });
+}
+
+function downloadAttachment(id, fname) {
+  api('get_group_message_attachment', { id: id }, function(err, d) {
+    if (err) { alert('Download error: ' + err); return; }
+    var binary = atob(d.file_data);
+    var bytes = new Uint8Array(binary.length);
+    for (var i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    var blob = new Blob([bytes]);
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a'); a.href = url; a.download = d.file_name || fname;
+    document.body.appendChild(a); a.click(); document.body.removeChild(a); URL.revokeObjectURL(url);
+  });
+}
+
+function onAttachmentChosen() {
+  var file = document.getElementById('attach-input').files[0];
+  var preview = document.getElementById('attach-preview');
+  if (!file) { preview.style.display = 'none'; return; }
+  document.getElementById('attach-preview-name').textContent = file.name;
+  preview.style.display = 'flex';
+}
+
+function clearAttachment() {
+  document.getElementById('attach-input').value = '';
+  document.getElementById('attach-preview').style.display = 'none';
+}
+
+function sendMessage(e) {
+  e.preventDefault();
+  var input = document.getElementById('msg-input');
+  var body = input.value.trim();
+  var fileInput = document.getElementById('attach-input');
+  var file = fileInput.files[0];
+  if (!body && !file) return;
+  if (!state.activeGroupId) return;
+  var btn = document.getElementById('send-btn');
+  btn.disabled = true;
+
+  var finish = function(fileName, fileData) {
+    var payload = { group_id: state.activeGroupId, body: body };
+    if (fileName) { payload.file_name = fileName; payload.file_data = fileData; }
+    api('post_group_message', payload, function(err) {
+      btn.disabled = false;
+      if (err) { alert('Could not send: ' + err); return; }
+      input.value = '';
+      clearAttachment();
+      loadMessages();
+    });
+  };
+
+  if (file) {
+    var reader = new FileReader();
+    reader.onload = function(ev) { finish(file.name, ev.target.result); };
+    reader.onerror = function() { btn.disabled = false; alert('Could not read file.'); };
+    reader.readAsDataURL(file);
+  } else {
+    finish(null, null);
+  }
+}
+
+document.getElementById('msg-input').addEventListener('keydown', function(e) {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); document.getElementById('composer').requestSubmit(); }
+});
+
+loadGroups();
+</script>
+</body>
+</html>

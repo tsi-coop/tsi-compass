@@ -75,17 +75,23 @@
   });
 }());
 
-// "Message Groups" is a single page shared by every shell (console and
-// self-service - see web/message-groups.html), visible to every console
-// role unconditionally (nobody with console access has
-// messagegroups:NONE - see db/26_message_groups.sql). Injected here rather
+// "Message Groups" is its own real page within this shell (web/console/
+// message-groups.html - a sibling self-service copy lives at
+// web/selfservice/message-groups.html), visible to every console role
+// unconditionally (nobody with console access has messagegroups:NONE -
+// see db/26_message_groups.sql). The nav link is injected here rather
 // than hand-edited into every console page, so it stays in exactly one
-// place.
+// place. Inserted right after the first nav link (Executive Dashboard) so
+// it reads as a top-level item near the top of the sidebar, not an easy-to-
+// miss last row below a long, page-specific subnav list.
 (function () {
   var nav = document.querySelector('.nav');
   if (!nav) return;
   var link = document.createElement('a');
-  link.href = '../message-groups.html';
+  link.href = 'message-groups.html';
   link.textContent = 'Message Groups';
-  nav.appendChild(link);
+  var here = window.location.pathname.split('/').pop().split('?')[0];
+  if (here === 'message-groups.html') link.className = 'active';
+  var first = nav.querySelector('a');
+  if (first) nav.insertBefore(link, first.nextSibling); else nav.appendChild(link);
 }());

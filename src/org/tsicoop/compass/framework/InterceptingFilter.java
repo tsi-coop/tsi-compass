@@ -80,9 +80,9 @@ public class InterceptingFilter implements Filter {
 
     // Within the "ops" service, ticket actions are gated by the "helpdesk"
     // module instead of "operations" - so a role can be scoped to tickets
-    // only (e.g. ACCOUNTS_STAFF, DATA_CORRECTION_STAFF - see
-    // db/25_ticket_team_routing.sql) without also granting access to Change
-    // Management/Asset Inventory/Vendor Register/Software & Crypto
+    // only (any role created via Roles & Permissions defaults to exactly
+    // this - see db/27_dynamic_roles.sql) without also granting access to
+    // Change Management/Asset Inventory/Vendor Register/Software & Crypto
     // Inventory, which share "operations". Safe for every role that predates
     // this split (ADMIN, GRC_OFFICER, IT_STAFF, SUPERVISOR): role_permissions
     // has always seeded 'helpdesk' at the same level as 'operations' for

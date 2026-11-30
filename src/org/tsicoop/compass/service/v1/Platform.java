@@ -63,6 +63,9 @@ public class Platform implements Action {
                 case "save_role_permissions":
                     saveRolePermissions(req, res, input);
                     break;
+                case "add_role":
+                    addRole(req, res, input);
+                    break;
                 case "list_ticket_categories":
                     OutputProcessor.send(res, 200, listTicketCategories());
                     break;
@@ -716,10 +719,6 @@ public class Platform implements Action {
         "evidence", "operations", "incidents", "reports", "helpdesk", "selfservice"
     };
 
-    private static final String[] ROLES = {
-        "ADMIN", "GRC_OFFICER", "IT_STAFF", "USER", "SUPERVISOR", "ACCOUNTS_STAFF", "DATA_CORRECTION_STAFF"
-    };
-
     @SuppressWarnings("unchecked")
     private JSONObject listRolesSummary() throws Exception {
         PoolDB pool = null;
@@ -732,15 +731,20 @@ public class Platform implements Action {
             pool = new PoolDB();
             conn = pool.getConnection();
             pstmt = conn.prepareStatement(
-                "SELECT role, COUNT(*) AS user_count FROM users WHERE status != 'SUSPENDED' GROUP BY role"
+                "SELECT r.code, r.label, r.description, r.is_system, COALESCE(u.user_count, 0) AS user_count " +
+                "FROM roles r " +
+                "LEFT JOIN (SELECT role, COUNT(*) AS user_count FROM users WHERE status != 'SUSPENDED' GROUP BY role) u " +
+                "  ON u.role = r.code " +
+                "ORDER BY r.created_at, r.code"
             );
             rs = pstmt.executeQuery();
-            java.util.Map<String, Long> counts = new java.util.HashMap<>();
-            while (rs.next()) counts.put(rs.getString("role"), rs.getLong("user_count"));
-            for (String role : ROLES) {
+            while (rs.next()) {
                 JSONObject r = new JSONObject();
-                r.put("role", role);
-                r.put("user_count", counts.getOrDefault(role, 0L));
+                r.put("role", rs.getString("code"));
+                r.put("label", rs.getString("label"));
+                r.put("description", rs.getString("description"));
+                r.put("is_system", rs.getBoolean("is_system"));
+                r.put("user_count", rs.getLong("user_count"));
                 roles.add(r);
             }
         } finally {
@@ -751,6 +755,72 @@ public class Platform implements Action {
         result.put("success", true);
         result.put("roles", roles);
         return result;
+    }
+
+    @SuppressWarnings("unchecked")
+    private void addRole(HttpServletRequest req, HttpServletResponse res, JSONObject input) throws Exception {
+        String label = (String) input.get("label");
+        String description = (String) input.get("description");
+        if (isBlank(label)) {
+            OutputProcessor.errorResponse(res, 400, "Bad Request", "label is required", req.getRequestURI());
+            return;
+        }
+        String code = (String) input.get("code");
+        if (isBlank(code)) {
+            code = label.trim().toUpperCase().replaceAll("[^A-Z0-9]+", "_").replaceAll("^_+|_+$", "");
+        } else {
+            code = code.trim().toUpperCase();
+        }
+        if (!code.matches("^[A-Z][A-Z0-9_]{1,49}$")) {
+            OutputProcessor.errorResponse(res, 400, "Bad Request", "Could not derive a valid role code from that name", req.getRequestURI());
+            return;
+        }
+
+        PoolDB pool = null; Connection conn = null; PreparedStatement pstmt = null;
+        try {
+            pool = new PoolDB(); conn = pool.getConnection();
+            conn.setAutoCommit(false);
+            pstmt = conn.prepareStatement(
+                "INSERT INTO roles (code, label, description, is_system, ticket_scope) VALUES (?, ?, ?, FALSE, 'OWN_CATEGORY')"
+            );
+            pstmt.setString(1, code);
+            pstmt.setString(2, label.trim());
+            pstmt.setString(3, isBlank(description) ? null : description.trim());
+            pstmt.executeUpdate();
+            try { pool.cleanup(null, pstmt, null); } catch (Exception ignored) {}
+
+            // A new role starts scoped to tickets only - 'helpdesk' WRITE,
+            // everything else defaults to NONE (InterceptingFilter denies
+            // any role/module pair with no row). Admin fine-tunes further
+            // via the existing Edit Permissions matrix.
+            pstmt = conn.prepareStatement(
+                "INSERT INTO role_permissions (role, module, permission_level) VALUES (?, 'helpdesk', 'WRITE'), (?, 'messagegroups', 'WRITE')"
+            );
+            pstmt.setString(1, code);
+            pstmt.setString(2, code);
+            pstmt.executeUpdate();
+
+            conn.commit();
+            JSONObject result = new JSONObject();
+            result.put("success", true);
+            result.put("role", code);
+            OutputProcessor.send(res, 200, result);
+
+            JSONObject ctx = new JSONObject();
+            ctx.put("role", code);
+            ctx.put("label", label.trim());
+            EventLog.log(InputProcessor.getEmail(req), "ROLE_ADDED", ctx.toJSONString());
+        } catch (Exception e) {
+            try { if (conn != null) conn.rollback(); } catch (Exception ignored) {}
+            String msg = e.getMessage() != null ? e.getMessage().toLowerCase() : "";
+            if (msg.contains("unique") || msg.contains("duplicate")) {
+                OutputProcessor.errorResponse(res, 409, "Conflict", "A role with that code already exists", req.getRequestURI());
+            } else {
+                throw e;
+            }
+        } finally {
+            if (pool != null) { try { pool.cleanup(null, pstmt, conn); } catch (Exception ignored) {} }
+        }
     }
 
     @SuppressWarnings("unchecked")
@@ -795,13 +865,6 @@ public class Platform implements Action {
             return;
         }
 
-        boolean validRole = false;
-        for (String r : ROLES) { if (r.equals(role)) { validRole = true; break; } }
-        if (!validRole) {
-            OutputProcessor.errorResponse(res, 400, "Bad Request", "Invalid role: " + role, req.getRequestURI());
-            return;
-        }
-
         JSONArray perms = (JSONArray) permsObj;
         PoolDB pool = null;
         Connection conn = null;
@@ -810,6 +873,18 @@ public class Platform implements Action {
         try {
             pool = new PoolDB();
             conn = pool.getConnection();
+
+            pstmt = conn.prepareStatement("SELECT 1 FROM roles WHERE code = ?");
+            pstmt.setString(1, role);
+            rs = pstmt.executeQuery();
+            boolean validRole = rs.next();
+            try { pool.cleanup(rs, pstmt, null); } catch (Exception ignored) {}
+            rs = null; pstmt = null;
+            if (!validRole) {
+                OutputProcessor.errorResponse(res, 400, "Bad Request", "Invalid role: " + role, req.getRequestURI());
+                return;
+            }
+
             conn.setAutoCommit(false);
             for (Object obj : perms) {
                 if (!(obj instanceof JSONObject)) continue;
@@ -846,27 +921,20 @@ public class Platform implements Action {
     // Ticket Categories (Helpdesk)
     // -------------------------------------------------------------------------
 
-    // Teams a category can route to (ticket_categories.owning_team) and the
-    // staff role that owns each team's queue - see db/25_ticket_team_routing.sql
-    // and Operations.java's STAFF_ROLE_TEAM. Kept in sync manually since teams
-    // require a role migration, not a self-service "create team/role" flow.
-    private static final java.util.Set<String> VALID_OWNING_TEAMS =
-        new java.util.HashSet<>(Arrays.asList("IT", "ACCOUNTS", "DATA_CORRECTION"));
-
     @SuppressWarnings("unchecked")
     private JSONObject listTicketCategories() throws Exception {
         PoolDB pool = null; Connection conn = null; PreparedStatement pstmt = null; ResultSet rs = null;
         JSONArray categories = new JSONArray();
         try {
             pool = new PoolDB(); conn = pool.getConnection();
-            pstmt = conn.prepareStatement("SELECT id::text, name, is_active, owning_team, created_at::text FROM ticket_categories ORDER BY name");
+            pstmt = conn.prepareStatement("SELECT id::text, name, is_active, owning_role, created_at::text FROM ticket_categories ORDER BY name");
             rs = pstmt.executeQuery();
             while (rs.next()) {
                 JSONObject c = new JSONObject();
                 c.put("id", rs.getString("id"));
                 c.put("name", rs.getString("name"));
                 c.put("is_active", rs.getBoolean("is_active"));
-                c.put("owning_team", rs.getString("owning_team"));
+                c.put("owning_role", rs.getString("owning_role"));
                 c.put("created_at", rs.getString("created_at"));
                 categories.add(c);
             }
@@ -879,24 +947,37 @@ public class Platform implements Action {
         return result;
     }
 
+    private boolean roleExists(Connection conn, String role) throws SQLException {
+        PreparedStatement pstmt = null; ResultSet rs = null;
+        try {
+            pstmt = conn.prepareStatement("SELECT 1 FROM roles WHERE code = ?");
+            pstmt.setString(1, role);
+            rs = pstmt.executeQuery();
+            return rs.next();
+        } finally {
+            try { if (rs != null) rs.close(); } catch (Exception ignored) {}
+            try { if (pstmt != null) pstmt.close(); } catch (Exception ignored) {}
+        }
+    }
+
     @SuppressWarnings("unchecked")
     private void addTicketCategory(HttpServletRequest req, HttpServletResponse res, JSONObject input) throws Exception {
         String name = (String) input.get("name");
-        String owningTeam = (String) input.get("owning_team");
+        String owningRole = (String) input.get("owning_role");
         if (isBlank(name)) {
             OutputProcessor.errorResponse(res, 400, "Bad Request", "name is required", req.getRequestURI());
-            return;
-        }
-        if (!isBlank(owningTeam) && !VALID_OWNING_TEAMS.contains(owningTeam)) {
-            OutputProcessor.errorResponse(res, 400, "Bad Request", "owning_team must be one of " + VALID_OWNING_TEAMS, req.getRequestURI());
             return;
         }
         PoolDB pool = null; Connection conn = null; PreparedStatement pstmt = null; ResultSet rs = null;
         try {
             pool = new PoolDB(); conn = pool.getConnection();
-            pstmt = conn.prepareStatement("INSERT INTO ticket_categories (name, owning_team) VALUES (?, COALESCE(?, 'IT')) RETURNING id::text");
+            if (!isBlank(owningRole) && !roleExists(conn, owningRole)) {
+                OutputProcessor.errorResponse(res, 400, "Bad Request", "owning_role must be an existing role code", req.getRequestURI());
+                return;
+            }
+            pstmt = conn.prepareStatement("INSERT INTO ticket_categories (name, owning_role) VALUES (?, COALESCE(?, 'IT_STAFF')) RETURNING id::text");
             pstmt.setString(1, name.trim());
-            if (isBlank(owningTeam)) pstmt.setNull(2, Types.VARCHAR); else pstmt.setString(2, owningTeam);
+            if (isBlank(owningRole)) pstmt.setNull(2, Types.VARCHAR); else pstmt.setString(2, owningRole);
             rs = pstmt.executeQuery();
             String newId = rs.next() ? rs.getString(1) : null;
 
@@ -925,27 +1006,27 @@ public class Platform implements Action {
     private void updateTicketCategory(HttpServletRequest req, HttpServletResponse res, JSONObject input) throws Exception {
         String id = (String) input.get("id");
         String name = (String) input.get("name");
-        String owningTeam = (String) input.get("owning_team");
+        String owningRole = (String) input.get("owning_role");
         Object isActiveObj = input.get("is_active");
         if (isBlank(id)) {
             OutputProcessor.errorResponse(res, 400, "Bad Request", "id is required", req.getRequestURI());
-            return;
-        }
-        if (!isBlank(owningTeam) && !VALID_OWNING_TEAMS.contains(owningTeam)) {
-            OutputProcessor.errorResponse(res, 400, "Bad Request", "owning_team must be one of " + VALID_OWNING_TEAMS, req.getRequestURI());
             return;
         }
 
         PoolDB pool = null; Connection conn = null; PreparedStatement pstmt = null;
         try {
             pool = new PoolDB(); conn = pool.getConnection();
+            if (!isBlank(owningRole) && !roleExists(conn, owningRole)) {
+                OutputProcessor.errorResponse(res, 400, "Bad Request", "owning_role must be an existing role code", req.getRequestURI());
+                return;
+            }
             pstmt = conn.prepareStatement(
-                "UPDATE ticket_categories SET name = COALESCE(?, name), is_active = COALESCE(?, is_active), owning_team = COALESCE(?, owning_team) WHERE id = ?"
+                "UPDATE ticket_categories SET name = COALESCE(?, name), is_active = COALESCE(?, is_active), owning_role = COALESCE(?, owning_role) WHERE id = ?"
             );
             pstmt.setString(1, isBlank(name) ? null : name.trim());
             if (isActiveObj instanceof Boolean) pstmt.setBoolean(2, (Boolean) isActiveObj);
             else pstmt.setNull(2, Types.BOOLEAN);
-            pstmt.setString(3, isBlank(owningTeam) ? null : owningTeam);
+            pstmt.setString(3, isBlank(owningRole) ? null : owningRole);
             pstmt.setObject(4, UUID.fromString(id));
             pstmt.executeUpdate();
 
@@ -957,7 +1038,7 @@ public class Platform implements Action {
             ctx.put("category_id", id);
             if (!isBlank(name)) ctx.put("name", name.trim());
             if (isActiveObj instanceof Boolean) ctx.put("is_active", isActiveObj);
-            if (!isBlank(owningTeam)) ctx.put("owning_team", owningTeam);
+            if (!isBlank(owningRole)) ctx.put("owning_role", owningRole);
             EventLog.log(InputProcessor.getEmail(req), "TICKET_CATEGORY_UPDATED", ctx.toJSONString());
         } catch (Exception e) {
             String msg = e.getMessage() != null ? e.getMessage().toLowerCase() : "";

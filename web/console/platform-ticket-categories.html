@@ -71,7 +71,7 @@ tbody tr:last-child td{border-bottom:none}
       <a href="platform-business-settings.html" class="subnav">Business Settings</a>
       <a href="platform-managers.html" class="subnav">Managers</a>
       <a href="platform-import.html" class="subnav">Import Data</a>
-      <a href="platform-message-groups.html" class="subnav">Message Groups</a>
+      <a href="platform-message-groups.html" class="subnav">Message Group Config</a>
       <a href="governance.html">Governance &amp; Policy</a>
       <a href="risks.html">Risk &amp; Vulnerability</a>
       <a href="controls.html">Compliance &amp; Controls</a>
@@ -116,7 +116,7 @@ tbody tr:last-child td{border-bottom:none}
           <thead>
             <tr>
               <th>Name</th>
-              <th>Team</th>
+              <th>Role</th>
               <th>Status</th>
               <th>Subcategories</th>
               <th>Created</th>
@@ -145,12 +145,8 @@ tbody tr:last-child td{border-bottom:none}
         <input id="add-name" type="text" placeholder="e.g. Network, Hardware, Access Request" required>
       </div>
       <div class="form-row">
-        <label>Team</label>
-        <select id="add-owning-team">
-          <option value="IT">IT</option>
-          <option value="ACCOUNTS">Accounts</option>
-          <option value="DATA_CORRECTION">Data Correction</option>
-        </select>
+        <label>Role</label>
+        <select id="add-owning-role"></select>
       </div>
       <div class="form-actions">
         <button type="button" class="btn" onclick="closeModal('modal-add')">Cancel</button>
@@ -174,12 +170,8 @@ tbody tr:last-child td{border-bottom:none}
         <input id="rename-name" type="text" required>
       </div>
       <div class="form-row">
-        <label>Team</label>
-        <select id="rename-owning-team">
-          <option value="IT">IT</option>
-          <option value="ACCOUNTS">Accounts</option>
-          <option value="DATA_CORRECTION">Data Correction</option>
-        </select>
+        <label>Role</label>
+        <select id="rename-owning-role"></select>
       </div>
       <div class="form-actions">
         <button type="button" class="btn" onclick="closeModal('modal-rename')">Cancel</button>
@@ -240,7 +232,24 @@ if (!TOKEN) { window.location.replace('../index.html'); }
 
 var ROLE = localStorage.getItem('role') || '';
 var isAdmin = ROLE === 'ADMIN';
-var state = { categories: [], subcategories: [] };
+var state = { categories: [], subcategories: [], roles: [] };
+
+function roleLabel(role) {
+  var r = state.roles.filter(function(x) { return x.role === role; })[0];
+  return (r && r.label) || role || 'IT Staff';
+}
+
+function loadRoles() {
+  api('list_roles_summary', {}, function(err, d) {
+    if (err || !d || !d.roles) return;
+    state.roles = d.roles;
+    var options = state.roles.map(function(r) { return '<option value="' + esc(r.role) + '">' + esc(r.label) + '</option>'; }).join('');
+    ['add-owning-role', 'rename-owning-role'].forEach(function(id) {
+      var sel = document.getElementById(id);
+      if (sel) sel.innerHTML = options;
+    });
+  });
+}
 
 (function() {
   var n = localStorage.getItem('username') || '';
@@ -316,7 +325,6 @@ function renderCategories() {
     tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:32px">No categories defined yet.' + (isAdmin ? ' Click <strong>+ Add Category</strong> to create one.' : '') + '</td></tr>';
     return;
   }
-  var TEAM_LABEL = { IT: 'IT', ACCOUNTS: 'Accounts', DATA_CORRECTION: 'Data Correction' };
   tbody.innerHTML = state.categories.map(function(c) {
     var statusPill = c.is_active ? '<span class="pill good">Active</span>' : '<span class="pill neu">Inactive</span>';
     var subcats = state.subcategories.filter(function(s){ return s.category_id === c.id; });
@@ -331,7 +339,7 @@ function renderCategories() {
       : '';
     return '<tr>' +
       '<td><strong>' + esc(c.name) + '</strong></td>' +
-      '<td><span class="pill info">' + esc(TEAM_LABEL[c.owning_team] || c.owning_team || 'IT') + '</span></td>' +
+      '<td><span class="pill info">' + esc(roleLabel(c.owning_role)) + '</span></td>' +
       '<td>' + statusPill + '</td>' +
       '<td>' + subcatCell + '</td>' +
       '<td>' + fmtDate(c.created_at) + '</td>' +
@@ -342,7 +350,7 @@ function renderCategories() {
 
 function openAdd() {
   document.getElementById('add-name').value = '';
-  document.getElementById('add-owning-team').value = 'IT';
+  document.getElementById('add-owning-role').value = 'IT_STAFF';
   document.getElementById('modal-add').classList.add('open');
 }
 
@@ -354,10 +362,10 @@ function submitAdd(e) {
   e.preventDefault();
   var name = document.getElementById('add-name').value.trim();
   if (!name) return;
-  var owningTeam = document.getElementById('add-owning-team').value;
+  var owningRole = document.getElementById('add-owning-role').value;
   var btn = document.getElementById('add-submit-btn');
   btn.disabled = true; btn.textContent = 'Adding…';
-  api('add_ticket_category', { name: name, owning_team: owningTeam }, function(err) {
+  api('add_ticket_category', { name: name, owning_role: owningRole }, function(err) {
     btn.disabled = false; btn.textContent = 'Add Category';
     if (err) { showToast('Error: ' + err, true); return; }
     closeModal('modal-add');
@@ -371,7 +379,7 @@ function openRename(id) {
   if (!c) return;
   document.getElementById('rename-id').value = c.id;
   document.getElementById('rename-name').value = c.name;
-  document.getElementById('rename-owning-team').value = c.owning_team || 'IT';
+  document.getElementById('rename-owning-role').value = c.owning_role || 'IT_STAFF';
   document.getElementById('modal-rename').classList.add('open');
 }
 
@@ -380,10 +388,10 @@ function submitRename(e) {
   var id = document.getElementById('rename-id').value;
   var name = document.getElementById('rename-name').value.trim();
   if (!name) return;
-  var owningTeam = document.getElementById('rename-owning-team').value;
+  var owningRole = document.getElementById('rename-owning-role').value;
   var btn = document.getElementById('rename-submit-btn');
   btn.disabled = true; btn.textContent = 'Saving…';
-  api('update_ticket_category', { id: id, name: name, owning_team: owningTeam }, function(err) {
+  api('update_ticket_category', { id: id, name: name, owning_role: owningRole }, function(err) {
     btn.disabled = false; btn.textContent = 'Save';
     if (err) { showToast('Error: ' + err, true); return; }
     closeModal('modal-rename');
@@ -491,6 +499,7 @@ function toggleSubcategoryActive(id, name, newActive) {
 }
 
 document.querySelectorAll('.modal-overlay').forEach(function(o){o.addEventListener('click',function(e){if(e.target===o)o.classList.remove('open');});});
+loadRoles();
 loadCategories();
 </script>
 </body>
