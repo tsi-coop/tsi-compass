@@ -280,7 +280,7 @@ public class AdminDash implements Action {
         try {
             conn = pool.getConnection();
             pstmt = conn.prepareStatement(
-                "SELECT TO_CHAR(sat.timestamp AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI:SS') AS ts, " +
+                "SELECT TO_CHAR(sat.timestamp AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS ts, " +
                 "sat.audit_action, sat.context_details::text AS details, u.username " +
                 "FROM system_audit_trail sat LEFT JOIN users u ON u.id = sat.user_id " +
                 "ORDER BY sat.timestamp DESC LIMIT 10"

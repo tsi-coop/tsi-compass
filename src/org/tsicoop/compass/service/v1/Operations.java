@@ -133,6 +133,7 @@ public class Operations implements Action {
         String status = (String) input.get("status");
         String stage  = (String) input.get("stage");
         String search = (String) input.get("search");
+        boolean export = Boolean.TRUE.equals(input.get("export"));
 
         long page  = 1L;
         long limit = 20L;
@@ -162,32 +163,43 @@ public class Operations implements Action {
         try {
             pool = new PoolDB(); conn = pool.getConnection();
 
-            String countSql = "SELECT COUNT(*) FROM change_requests cr" + where;
-            p = conn.prepareStatement(countSql);
-            int idx = 1;
-            if (!isBlank(status)) p.setString(idx++, status);
-            if (!isBlank(stage))  p.setString(idx++, stage);
-            if (!isBlank(search)) { String like = "%" + search + "%"; p.setString(idx++, like); p.setString(idx++, like); }
-            rs = p.executeQuery();
-            if (rs.next()) total = rs.getLong(1);
-            try { pool.cleanup(rs, p, null); } catch (Exception ignored) {}
-            rs = null; p = null;
+            if (!export) {
+                String countSql = "SELECT COUNT(*) FROM change_requests cr" + where;
+                p = conn.prepareStatement(countSql);
+                int idx = 1;
+                if (!isBlank(status)) p.setString(idx++, status);
+                if (!isBlank(stage))  p.setString(idx++, stage);
+                if (!isBlank(search)) { String like = "%" + search + "%"; p.setString(idx++, like); p.setString(idx++, like); }
+                rs = p.executeQuery();
+                if (rs.next()) total = rs.getLong(1);
+                try { pool.cleanup(rs, p, null); } catch (Exception ignored) {}
+                rs = null; p = null;
+            }
 
+            // comments_text rolls up the entire change_request_comments thread into
+            // one field - the "all text submitted during the change request" an
+            // export needs, since a flat CSV row can't hold a one-to-many thread of
+            // its own rows. Author/timestamp-prefixed and newline-joined so each
+            // comment is still attributable once flattened into a cell.
             String dataSql =
                 "SELECT cr.id::text, cr.title, cr.description, cr.stage, cr.status, " +
                 "TO_CHAR(cr.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at, " +
                 "TO_CHAR(cr.approved_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS approved_at, " +
                 "cr.approval_status, cr.rejection_reason, " +
-                "req.username AS requester_name, apr.username AS approver_name " +
+                "req.username AS requester_name, apr.username AS approver_name, " +
+                "(SELECT string_agg(COALESCE(cu.username,'Unknown') || ' (' || " +
+                "TO_CHAR(cc.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') || '): ' || cc.comment, E'\n' ORDER BY cc.created_at) " +
+                "FROM change_request_comments cc LEFT JOIN users cu ON cu.id = cc.author_id " +
+                "WHERE cc.change_request_id = cr.id) AS comments_text " +
                 "FROM change_requests cr " +
                 "LEFT JOIN users req ON req.id = cr.requester_id " +
                 "LEFT JOIN users apr ON apr.id = cr.compliance_approver_id" + where +
-                " ORDER BY cr.created_at DESC LIMIT ? OFFSET ?";
-            p = conn.prepareStatement(dataSql); idx = 1;
+                " ORDER BY cr.created_at DESC" + (export ? "" : " LIMIT ? OFFSET ?");
+            p = conn.prepareStatement(dataSql); int idx = 1;
             if (!isBlank(status)) p.setString(idx++, status);
             if (!isBlank(stage))  p.setString(idx++, stage);
             if (!isBlank(search)) { String like = "%" + search + "%"; p.setString(idx++, like); p.setString(idx++, like); }
-            p.setLong(idx++, limit); p.setLong(idx++, offset);
+            if (!export) { p.setLong(idx++, limit); p.setLong(idx++, offset); }
             rs = p.executeQuery();
             while (rs.next()) {
                 JSONObject cr = new JSONObject();
@@ -202,12 +214,15 @@ public class Operations implements Action {
                 cr.put("rejection_reason", rs.getString("rejection_reason"));
                 cr.put("requester_name", rs.getString("requester_name"));
                 cr.put("approver_name",  rs.getString("approver_name"));
+                cr.put("comments_text",  rs.getString("comments_text"));
                 list.add(cr);
             }
         } finally { if (pool != null) try { pool.cleanup(rs, p, conn); } catch(Exception i){} }
         JSONObject result = new JSONObject(); result.put("success", true); result.put("changes", list);
-        result.put("total_count", total); result.put("page", page); result.put("page_size", limit);
-        result.put("total_pages", (total + limit - 1) / limit);
+        if (!export) {
+            result.put("total_count", total); result.put("page", page); result.put("page_size", limit);
+            result.put("total_pages", (total + limit - 1) / limit);
+        }
         return result;
     }
 

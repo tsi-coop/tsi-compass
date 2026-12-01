@@ -127,6 +127,16 @@ h1{font-size:26px;line-height:1.2;margin:0 0 4px;font-weight:900}.subtitle{color
       </div>
 
       <div class="export-card">
+        <div class="export-icon">&#128260;</div>
+        <h3>Change Management</h3>
+        <p>All change requests with stage, approval decisions, and the full comment thread submitted on each.</p>
+        <div class="export-filter"><label>Filter by Status</label>
+          <select id="ef-chg-status"><option value="">All Statuses</option><option>DRAFT</option><option>SUBMITTED</option><option>APPROVED</option><option>REJECTED</option><option>COMPLETED</option></select>
+        </div>
+        <button class="export-btn" id="ebtn-changes" onclick="doExport('changes')">&#8595; Export CSV</button>
+      </div>
+
+      <div class="export-card">
         <div class="export-icon">&#128221;</div>
         <h3>Helpdesk Tickets</h3>
         <p>All support tickets with category, priority, status, and assignment.</p>
@@ -179,6 +189,7 @@ var EXPORT_MAP={
   controls:{service:'controls',func:'list_controls',key:'controls',cols:['title','framework_name','control_type','attestation_status','last_attested_at','next_due_date','owner_name'],file:'controls-register'},
   observations:{service:'audit',func:'list_observations',key:'observations',cols:['title','audit_name','priority','status','linked_risk_title','failed_control_title','created_at'],file:'audit-observations'},
   incidents:{service:'incidents',func:'list_incidents',key:'incidents',cols:['title','severity','status','rca_root_cause','rca_preventative_actions','created_at','resolved_at'],file:'incident-log'},
+  changes:{service:'ops',func:'list_changes',key:'changes',cols:['title','description','stage','status','approval_status','rejection_reason','requester_name','approver_name','created_at','approved_at','comments_text'],file:'change-management'},
   assets:{service:'ops',func:'list_assets',key:'assets',cols:['name','asset_tag','category_name','location','criticality','patch_status','lifecycle_status','owner_name'],file:'asset-inventory'},
   vendors:{service:'ops',func:'list_vendors',key:'vendors',cols:['name','agreement_details','license_expiry','baseline_risk_score','security_questionnaire_status'],file:'vendor-register'},
   tickets:{service:'ops',func:'list_tickets',key:'tickets',cols:['title','category_name','subcategory_name','priority','status','created_by_name','assigned_to_name','created_at','closed_at','resolution_notes'],file:'helpdesk-tickets'}
@@ -190,6 +201,7 @@ function getFilters(type){
   if(type==='controls'&&document.getElementById('ef-ctrl-status').value)p.status=document.getElementById('ef-ctrl-status').value;
   if(type==='observations'&&document.getElementById('ef-obs-priority').value)p.priority=document.getElementById('ef-obs-priority').value;
   if(type==='incidents'&&document.getElementById('ef-inc-severity').value)p.severity=document.getElementById('ef-inc-severity').value;
+  if(type==='changes'&&document.getElementById('ef-chg-status').value)p.status=document.getElementById('ef-chg-status').value;
   if(type==='assets'&&document.getElementById('ef-ast-crit').value)p.criticality=document.getElementById('ef-ast-crit').value;
   if(type==='vendors'&&document.getElementById('ef-vnd-filter').value==='review_due')p.due='1';
   if(type==='tickets'&&document.getElementById('ef-tix-status').value)p.status=document.getElementById('ef-tix-status').value;

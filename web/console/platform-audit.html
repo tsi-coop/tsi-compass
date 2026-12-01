@@ -327,6 +327,12 @@ function escHtml(s) {
   return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 }
 
+function fmtDateTime(s) {
+  if (!s) return '-';
+  try { return new Date(s).toLocaleString(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit' }); }
+  catch (e) { return s; }
+}
+
 function renderTable(data) {
   var tbody = document.getElementById('events-tbody');
   var events = data.events || [];
@@ -335,7 +341,7 @@ function renderTable(data) {
     return;
   }
   var rows = events.map(function(ev) {
-    var ts = ev.timestamp ? ev.timestamp.replace('T', ' ').slice(0, 19) : '-';
+    var ts = fmtDateTime(ev.timestamp);
     var user = ev.username || ev.email || 'System';
     var action = ev.audit_action || '-';
     var cls = pillClass(action);

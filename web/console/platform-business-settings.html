@@ -94,23 +94,12 @@ input:disabled+.slider{cursor:not-allowed;opacity:.6}
       <div class="setting-row">
         <div>
           <p class="setting-title">Require Manager Approval</p>
-          <p class="setting-desc">When enabled, a helpdesk ticket or change request submitted by an Employee user is held for their assigned Manager to approve or reject before IT/GRC staff can see it. Employees with no assigned Manager are blocked from submitting until one is assigned. Useful for businesses with a large branch footprint and lean IT staff who want line managers to triage requests first.</p>
+          <p class="setting-desc">When enabled, a helpdesk ticket or change request submitted by an Employee user is held for approval before IT/GRC staff can see it. It's visible to every Manager in that Employee's reporting chain at once (Manager-1, Manager-2, and so on up to Manager-5) - whichever one acts on it first decides it. Employees with no assigned Manager are blocked from submitting until one is assigned. Useful for businesses with a large branch footprint and lean IT staff who want line managers to triage requests first.</p>
         </div>
         <label class="switch">
           <input type="checkbox" id="setting-supervisor-approval" onchange="onToggleSupervisorApproval()" disabled>
           <span class="slider"></span>
         </label>
-      </div>
-      <div class="setting-row">
-        <div>
-          <p class="setting-title">Approval Escalation</p>
-          <p class="setting-desc">A ticket or change request is only sent to the submitter's immediate Manager for approval. If it sits pending this many days, the next Manager up also gains visibility and can act on it, so a request doesn't stall behind an absent direct Manager.</p>
-        </div>
-        <div style="display:flex;align-items:center;gap:8px;flex-shrink:0">
-          <input type="number" id="setting-escalation-days" min="1" max="30" style="width:64px;padding:7px 10px;border:1px solid var(--line);border-radius:6px;font:inherit;font-size:13px" disabled>
-          <span style="font-size:12px;color:var(--muted)">days</span>
-          <button class="btn sm" id="save-escalation-days" onclick="onSaveEscalationDays()" disabled>Save</button>
-        </div>
       </div>
       <div class="setting-row">
         <div>
@@ -153,8 +142,6 @@ var isAdmin = ROLE === 'ADMIN';
   if (av) { var i = (n||'DA').trim().split(/\s+/).map(function(w){return w[0];}).join('').slice(0,2).toUpperCase(); av.textContent = i||'U'; }
   if (isAdmin) {
     document.getElementById('setting-supervisor-approval').disabled = false;
-    document.getElementById('setting-escalation-days').disabled = false;
-    document.getElementById('save-escalation-days').disabled = false;
     document.getElementById('setting-password-expiry').disabled = false;
     document.getElementById('save-password-expiry').disabled = false;
   } else {
@@ -192,17 +179,7 @@ function loadSettings() {
     var settings = {};
     (d.settings || []).forEach(function(s) { settings[s.key] = s.value; });
     document.getElementById('setting-supervisor-approval').checked = settings.require_supervisor_approval === 'true';
-    document.getElementById('setting-escalation-days').value = settings.approval_escalation_days || '2';
     document.getElementById('setting-password-expiry').value = settings.password_expiry_days || '0';
-  });
-}
-
-function onSaveEscalationDays() {
-  var val = parseInt(document.getElementById('setting-escalation-days').value, 10);
-  if (!val || val < 1) { showToast('Enter a number of days (1 or more)', true); return; }
-  api('save_business_settings', { settings: [{ key: 'approval_escalation_days', value: String(val) }] }, function(err) {
-    if (err) { showToast('Error: ' + err, true); return; }
-    showToast('Approval escalation set to ' + val + ' day' + (val !== 1 ? 's' : ''));
   });
 }
 

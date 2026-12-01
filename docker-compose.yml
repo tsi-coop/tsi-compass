@@ -46,7 +46,7 @@ services:
       # unset disables that endpoint entirely (fails closed, 503). Set it before first boot,
       # complete setup, then you may unset/rotate it. Generate with: openssl rand -hex 32
       TSI_BOOTSTRAP_TOKEN: "${TSI_BOOTSTRAP_TOKEN:-}"
-      ALLOWED_ORIGINS: "${ALLOWED_ORIGINS:-http://localhost:8085}"
+      ALLOWED_ORIGINS: "${ALLOWED_ORIGINS:- https://paintings-rehab-robust-camping.trycloudflare.com}"
       # Vendor portal (/vendorportal/) for outside vendors to answer security questionnaires. Off unless set to true.
       TSI_VENDOR_PORTAL_ENABLED: "${TSI_VENDOR_PORTAL_ENABLED:-false}"
     volumes:

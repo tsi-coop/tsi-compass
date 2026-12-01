@@ -305,6 +305,12 @@ function esc(s) {
   return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
+function fmtDateTime(s) {
+  if (!s) return '-';
+  try { return new Date(s).toLocaleString(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); }
+  catch (e) { return s; }
+}
+
 function api(func, body, cb) {
   var payload = Object.assign({ _func: func }, body || {});
   fetch('/api/v1/admin/admindash', {
@@ -408,7 +414,7 @@ function loadActivity() {
     tbody.innerHTML = data.events.map(function(ev) {
       var action = ev.audit_action || '-';
       return '<tr>' +
-        '<td class="mono">' + esc(ev.timestamp || '-') + '</td>' +
+        '<td class="mono">' + esc(fmtDateTime(ev.timestamp)) + '</td>' +
         '<td>' + esc(ev.username || '-') + '</td>' +
         '<td><span class="pill ' + pillClass(action) + '">' + esc(action) + '</span></td>' +
         '<td style="color:var(--muted)">' + esc(ev.details || '-') + '</td>' +

@@ -220,7 +220,7 @@ public class Audit implements Action {
             rs = null; pstmt = null;
 
             String dataSql =
-                "SELECT sat.id, TO_CHAR(sat.timestamp AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS ts, " +
+                "SELECT sat.id, TO_CHAR(sat.timestamp AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS ts, " +
                 "sat.audit_action, sat.context_details::text AS details, sat.log_hash, " +
                 "u.username, u.email " +
                 "FROM system_audit_trail sat LEFT JOIN users u ON u.id = sat.user_id" +
@@ -716,7 +716,7 @@ public class Audit implements Action {
 
             String sql =
                 "SELECT el.id, el.file_name, el.file_path, el.sha256_checksum, el.is_locked, " +
-                "TO_CHAR(el.uploaded_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') AS uploaded_at, " +
+                "TO_CHAR(el.uploaded_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS uploaded_at, " +
                 "a.title AS audit_title, a.id AS audit_id_val, " +
                 "u.username AS uploaded_by_name " +
                 "FROM evidence_locker el " +

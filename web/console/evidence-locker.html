@@ -136,6 +136,12 @@ function api(func,body,cb){
 }
 function esc(s){return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
 
+function fmtDateTime(s){
+  if(!s)return '-';
+  try{return new Date(s).toLocaleString(undefined,{year:'numeric',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});}
+  catch(e){return s;}
+}
+
 function renderEvidence(list,total){
   var body=document.getElementById('ev-body');
   var n=(total!=null?total:list.length);
@@ -147,7 +153,7 @@ function renderEvidence(list,total){
       '<td><strong>'+esc(e.file_name)+'</strong><div style="font-size:11px;color:var(--muted)">'+esc(e.file_path)+'</div></td>'+
       '<td>'+esc(e.audit_title||'-')+'</td>'+
       '<td>'+esc(e.uploaded_by_name||'-')+'</td>'+
-      '<td>'+esc(e.uploaded_at||'-')+'</td>'+
+      '<td>'+esc(fmtDateTime(e.uploaded_at))+'</td>'+
       '<td><span class="hash" title="'+esc(e.sha256_checksum)+'">'+esc(e.sha256_checksum||'-')+'</span></td>'+
       '<td>'+locked+'</td>'+
       '<td><div class="row-actions"><button class="btn sm" onclick="downloadEvidence(\''+e.id+'\',\''+esc(e.file_name)+'\')">Download</button>'+(isSuperAdmin?' <button class="btn sm" style="color:var(--red);border-color:#fde8e8" onclick="deleteEvidence(\''+e.id+'\',\''+esc(e.file_name)+'\')">Delete</button>':'')+'</div></td>'+

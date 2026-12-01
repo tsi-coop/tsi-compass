@@ -6,7 +6,7 @@
 
     <groupId>org.tsicoop.compass</groupId>
     <artifactId>tsi-compass</artifactId>
-    <version>0.4.4</version>
+    <version>0.5</version>
     <packaging>war</packaging>
 
     <name>TSI Compass</name>
