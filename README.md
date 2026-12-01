@@ -37,9 +37,9 @@ A separate Self-Service Portal, used by `USER` (Employee) and `SUPERVISOR` (Mana
 
 An optional Vendor Portal at `/vendorportal/` (off unless `TSI_VENDOR_PORTAL_ENABLED=true`). Vendors sign in, answer the questionnaire sent to them, attach evidence and submit. They see nothing else in Compass.
 
-### Message Groups
+### For Everyone
 
-Available to every signed-in user, console or self-service. An Admin creates named groups (Platform & Access > Message Group Config) and assigns members; everyone is also auto-enrolled in a default "All Group" that can't be left. Each group has a simple message thread with file attachments, and a new post notifies every other member through the existing notification bell.
+**Message Groups** - available to every signed-in user, console or self-service. An Admin creates named groups (Platform & Access > Message Group Config) and assigns members; everyone is also auto-enrolled in a default "All Group" that can't be left. Each group has a simple message thread with file attachments, and a new post notifies every other member through the existing notification bell.
 
 **Authentication and access control**
 
@@ -113,7 +113,7 @@ All secrets have safe local defaults, except `TSI_BOOTSTRAP_TOKEN`, which has no
 
 | Document | What it covers |
 |---|---|
-| [Functional Specification](docs/specs/functional-specification.md) ([PDF](docs/specs/functional-specification.pdf)) | Every module, its processes and its stakeholders, at a glance |
+| [Features](docs/specs/features.md) ([PDF](docs/specs/features.pdf)) | Every module, its processes and its stakeholders, at a glance |
 | [System Design](docs/architecture/system-design.md) | Architecture, request flow, roles and permissions, module map, Data Governance, Third-Party Risk and Vendor Portal design, security model, configuration, known limits |
 
 ### Guides

@@ -1,4 +1,4 @@
-# TSI Compass: Functional Specification
+# TSI Compass - Features
 
 TSI Compass is a self-hosted IT GRC and ITSM platform. It connects everyday IT work (helpdesk tickets,
 change requests, asset inventory) to the compliance program built on top of it: policies, risk, controls,
