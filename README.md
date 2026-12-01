@@ -14,12 +14,12 @@ The console, used by `ADMIN`, `GRC_OFFICER`, and `IT_STAFF`.
 
 | Module | What it covers |
 |--------|---------------|
-| **Platform & Access** | Organisation structure, departments, user provisioning, role-based access control, API key management, and a full platform audit trail |
+| **Platform & Access** | Organisation structure, departments, user provisioning, role-based access control with admin-definable custom roles, API key management, and a full platform audit trail |
 | **Governance & Policy** | Policy library, governance committees, and attestation workflows |
 | **Risk & Vulnerability** | Risk register, VAPT tracking, risk scoring, and treatment plans, plus **Third-Party Risk**: rate your vendors by risk, assess them with a questionnaire, track their findings, contracts and certificates, and optionally let them answer online |
 | **Compliance & Controls** | Controls register, framework mappings (ISO 27001, SOC 2, etc.), and exception management |
 | **Audit & Evidence** | Audit scheduling, findings, and an evidence locker |
-| **IT Operations** | Asset inventory, change management, a lightweight vendor register (risk tiers and reviews live in Third-Party Risk and are visible only to GRC), help desk, plus a Software Inventory (SBOM) and Crypto Inventory (CBOM) of the components and cryptographic assets that make up your software estate, optionally linked to IT assets, with bulk import |
+| **IT Operations** | Asset inventory, change management, a lightweight vendor register (risk tiers and reviews live in Third-Party Risk and are visible only to GRC), help desk with tickets routed by category to IT staff or any other role you create, plus a Software Inventory (SBOM) and Crypto Inventory (CBOM) of the components and cryptographic assets that make up your software estate, optionally linked to IT assets, with bulk import |
 | **Data Governance** | Data Principal registry (who your data is about, e.g. Customer, Employee, Patient), a self-declared data asset inventory (what data exists, where, purpose, retention, recipients, and access) tagged by principal, a compliance gap check per asset against mapped framework requirements, data flow mapping (including unapproved/shadow-IT channels like personal WhatsApp or email), a RoPA (Record of Processing Activities) export filterable by framework or by data principal, DPIAs (Data Protection Impact Assessments) auto-derived from the register and flows with a Draft → Under Review → Approved → Submitted workflow, and Data Discovery, which matches column names in an uploaded database schema export against India-focused rules (Aadhaar, PAN, GSTIN, UPI and more) and proposes Data Register entries for you to accept or reject |
 | **Incidents** | Incident register, knowledge base, and staff training records |
 | **Reports** | Exportable compliance and risk summary reports |
@@ -31,17 +31,22 @@ A separate Self-Service Portal, used by `USER` (Employee) and `SUPERVISOR` (Mana
 | Role | What they can do |
 |------|-------------------|
 | **Employee** | Submit helpdesk tickets and change requests, track their status, and complete policy attestations and training |
-| **Manager** | Everything an Employee can do, plus provision and manage their own team and approve or reject their team's tickets and change requests - optionally required, deployment-wide, before IT/GRC ever sees them. Managers can themselves be organized into up to 5 levels (Manager-1 through Manager-5) reporting up a chain, e.g. for escalation or multi-tier approval |
+| **Manager** | Everything an Employee can do, plus provision and manage their own team and approve or reject their direct reports' tickets and change requests - optionally required, deployment-wide, before IT/GRC ever sees them. Managers can themselves be organized into up to 5 levels (Manager-1 through Manager-5) reporting up a chain; a Manager can also see (but not necessarily approve) every request from their whole downline on Team Requests |
 
 ### For Vendors
 
 An optional Vendor Portal at `/vendorportal/` (off unless `TSI_VENDOR_PORTAL_ENABLED=true`). Vendors sign in, answer the questionnaire sent to them, attach evidence and submit. They see nothing else in Compass.
 
+### Message Groups
+
+Available to every signed-in user, console or self-service. An Admin creates named groups (Platform & Access > Message Group Config) and assigns members; everyone is also auto-enrolled in a default "All Group" that can't be left. Each group has a simple message thread with file attachments, and a new post notifies every other member through the existing notification bell.
+
 **Authentication and access control**
 
-- Session-based JWT login with per-module RBAC (`ADMIN`, `GRC_OFFICER`, `IT_STAFF`, `SUPERVISOR` i.e. Manager, `USER` i.e. Employee, `VENDOR` for the optional vendor portal). A role with read-only access to a module cannot call its write functions, and the pages of a module a role cannot use are not served to it
+- Session-based JWT login with per-module RBAC. Roles are data-driven (Platform & Access > Roles and Permissions): the six built-in roles (`ADMIN`, `GRC_OFFICER`, `IT_STAFF`, `SUPERVISOR` i.e. Manager, `USER` i.e. Employee, `VENDOR` for the optional vendor portal) plus any custom role an Admin creates, each with its own module permission matrix. A role with read-only access to a module cannot call its write functions, and the pages of a module a role cannot use are not served to it
 - Failed sign-ins are rate-limited per account and address
-- Optional deployment-wide **Manager approval** setting (Platform & Access > Business Settings): when enabled, an Employee's tickets and change requests are held for their assigned Manager to approve or reject before IT/GRC staff can see them, flowing up the Manager hierarchy as needed
+- Optional deployment-wide **Manager approval** setting (Platform & Access > Business Settings): when enabled, an Employee's tickets and change requests are held for their immediate Manager to approve or reject before IT/GRC staff can see them, escalating automatically to the next Manager up after a configurable number of days (default 2) if it's still pending
+- Optional **password expiry** (Platform & Access > Business Settings): force a password change every 30, 60 or 90 days; an expired account is routed to a dedicated change-password screen and can't do anything else until it changes its password
 - Machine-to-machine access via API key + secret pairs (key and secret hashed at rest; plain values shown once at creation)
 - Per-user 5-word recovery passphrase for self-service password recovery
 - Every action written to an immutable `system_audit_trail` table
@@ -108,6 +113,7 @@ All secrets have safe local defaults, except `TSI_BOOTSTRAP_TOKEN`, which has no
 
 | Document | What it covers |
 |---|---|
+| [Functional Specification](docs/specs/functional-specification.md) ([PDF](docs/specs/functional-specification.pdf)) | Every module, its processes and its stakeholders, at a glance |
 | [System Design](docs/architecture/system-design.md) | Architecture, request flow, roles and permissions, module map, Data Governance, Third-Party Risk and Vendor Portal design, security model, configuration, known limits |
 
 ### Guides
@@ -149,7 +155,13 @@ tsi-compass/
 │   ├── 19_dpia.sql               # DPIA under Data Governance: dpias table, is_large_scale / involves_profiling on data_assets
 │   ├── 20_data_discovery.sql     # Data Discovery: sources, imports, findings and seeded column-name detection rules
 │   ├── 21_tprm.sql               # Third-Party Risk: vendor risk columns, questionnaires, assessments, findings, contracts, documents
-│   └── 22_vendor_portal.sql      # Vendor portal: VENDOR role, request state on assessments, vendor evidence
+│   ├── 22_vendor_portal.sql      # Vendor portal: VENDOR role, request state on assessments, vendor evidence
+│   ├── 23_approval_escalation.sql # business_settings key for the approval-escalation day threshold
+│   ├── 24_password_expiry.sql    # users.password_changed_at + business_settings password_expiry_days
+│   ├── 25_ticket_team_routing.sql # Superseded by 27_dynamic_roles.sql below; kept for migration history
+│   ├── 26_message_groups.sql     # Message Groups: groups, membership, messages, default "All Group"
+│   ├── 27_dynamic_roles.sql      # roles table; users.role and ticket_categories.owning_role become FKs into it
+│   └── 28_message_group_attachments.sql # File attachments on Message Group posts
 ├── docs/
 │   ├── architecture/             # system-design.md, the one consolidated design document
 │   └── guides/                   # Task-oriented guides, one per module
@@ -207,6 +219,16 @@ If a user forgets their password:
 ---
 
 ## Changelog
+
+### v0.5
+
+- **Dynamic Roles** - roles are no longer a hardcoded list. Platform & Access > Roles and Permissions gained an **Add Role** action: a new role starts with Helpdesk and Message Groups access only, and an Admin fills in the rest with the existing Edit Permissions matrix. Helpdesk ticket categories now route to any role this way (`owning_role`), not just a fixed team list.
+- **Helpdesk: rejected tickets/changes are now unmistakable, not invisible** - fixed a bug where a rejected ticket or change request looked identical to an approved one once it reached the IT/GRC queue, leaving staff unable to tell it had been rejected. It now shows a clear red "Rejected" pill (with the rejection reason as a tooltip) everywhere it appears - IT/GRC queues, Team Requests, and My Requests - instead of either blending in or disappearing.
+- **Approval timestamp shown** - ticket and change-request lists and detail panels (My Requests, Team Requests, Approvals, and the IT/GRC console queues) now show when an item was approved or rejected, not just the outcome.
+- **Approval routing narrowed to the immediate Supervisor** - previously any Manager in a reporting chain could approve or be notified about a pending ticket or change request, which was noisy for deep chains. Approval is now scoped to the direct Supervisor only, with automatic escalation to the next Manager up after a configurable number of days if it's still pending (Business Settings > Approval Escalation, default 2 days). Team Requests visibility (a Manager's whole downline) is unchanged.
+- **Configurable password expiry** - a new Business Settings > Password Expiry control (Off/30/60/90 days) forces a password change on login once a password is that old, via a new self-service Change Password screen. Off by default; not applied to vendor accounts, which have their own admin-driven reset path.
+- **"Reports To" is now required for Employees** - provisioning or editing a user as `USER` now requires a Manager, closing a gap where an employee with no manager assigned was invisible to every Manager's Team screen. Platform & Access > Users gained a "Reports To" column and an "⚠ Unassigned" filter to find and fix any already-orphaned accounts.
+- **Message Groups** - a new WhatsApp-style feature for everyone, console and self-service. Admins define named groups and assign members (Platform & Access > Message Group Config); every user is also auto-enrolled in a default "All Group" that can't be left. A new root-level "Message Groups" page lets any signed-in user read and post in their groups, with file attachments, and a new post notifies the other members through the existing notification bell.
 
 ### v0.4.4
 

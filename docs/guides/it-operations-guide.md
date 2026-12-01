@@ -11,6 +11,8 @@ Register IT assets with category, criticality, patch status, tag, location and l
 ## Helpdesk
 Tickets with category, subcategory, status (Open, In progress, Resolved, Closed), resolution notes and attachments. A ticket can be **escalated to a Security Incident** in one click (one incident per ticket).
 
+Each ticket category has an **owning role** (Platform and Access > Categories), so a staff role only sees tickets in the categories it owns - `IT_STAFF` by default, or any custom role an Admin has set up for e.g. Accounts or Facilities. `GRC_OFFICER` and `ADMIN` keep unrestricted visibility across every category. If Manager approval is required, a pending ticket is invisible to staff until approved; once decided, it's always visible, and a rejected ticket or change shows a clear red "Rejected" pill (with the reason) rather than reading as a normal open item or disappearing. The approval or rejection timestamp is shown alongside it.
+
 ## Vendor Register
 A lightweight register of vendors, agreement details and licence expiry. Risk tiers, assessments and findings are not shown here; GRC manages them in [Third-Party Risk](third-party-risk-guide.md). Deleting a vendor archives it.
 
