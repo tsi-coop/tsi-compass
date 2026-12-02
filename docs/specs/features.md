@@ -179,7 +179,7 @@ every module.
 **Stakeholders:** Employee (User), Manager (Supervisor)
 
 - Submit a helpdesk ticket or change request with attachments, and track its status
-- See when a request was approved or rejected, and the reason for a rejection
+- See when a request was approved or rejected, by whom, and the reason for a rejection
 - Acknowledge published policies and complete assigned security awareness training
 - Change your own password, including when a forced expiry requires it
 - As a Manager: provision, edit, suspend/reactivate and reset the password or recovery key of the

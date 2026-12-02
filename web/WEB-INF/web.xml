@@ -82,6 +82,38 @@
 	</filter-mapping>
 
 	<!--
+      Static pages/scripts/styles are served by Jetty's DefaultServlet, which
+      sends Last-Modified but no Cache-Control - browsers then apply heuristic
+      caching and can keep showing a page from a previous release for a while
+      after a new WAR is deployed. This filter forces revalidation on every
+      request for the three static extensions the app actually serves (see
+      NoCacheFilter for why "no-cache" rather than "no-store").
+    -->
+	<filter>
+		<filter-name>NO_CACHE_FILTER</filter-name>
+		<filter-class>org.tsicoop.compass.framework.NoCacheFilter</filter-class>
+	</filter>
+
+	<filter-mapping>
+		<filter-name>NO_CACHE_FILTER</filter-name>
+		<url-pattern>*.html</url-pattern>
+		<dispatcher>REQUEST</dispatcher>
+		<dispatcher>FORWARD</dispatcher>
+	</filter-mapping>
+
+	<filter-mapping>
+		<filter-name>NO_CACHE_FILTER</filter-name>
+		<url-pattern>*.js</url-pattern>
+		<dispatcher>REQUEST</dispatcher>
+	</filter-mapping>
+
+	<filter-mapping>
+		<filter-name>NO_CACHE_FILTER</filter-name>
+		<url-pattern>*.css</url-pattern>
+		<dispatcher>REQUEST</dispatcher>
+	</filter-mapping>
+
+	<!--
       Jetty's bundled webdefault.xml (merged into every webapp ahead of this file)
       sets dirAllowed=true on the "default" servlet, so any directory with no matching
       welcome file (e.g. /setup/) is auto-listed. Redeclaring "default" here overrides
