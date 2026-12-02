@@ -179,8 +179,8 @@ function statusPill(row, defaultPill) {
 // Extra detail row with when a Manager decision was made - '' when no
 // approval was ever required, or it's still pending (nothing to show yet).
 function approvalTimeField(row) {
-  if (row.approval_status === 'APPROVED') return detailField('Approved', fmtDateTime(row.approved_at));
-  if (row.approval_status === 'REJECTED') return detailField('Rejected', fmtDateTime(row.approved_at));
+  if (row.approval_status === 'APPROVED') return detailField('Approved', fmtDateTime(row.approved_at)) + (row.approver_name ? detailField('Approved By', esc(row.approver_name)) : '');
+  if (row.approval_status === 'REJECTED') return detailField('Rejected', fmtDateTime(row.approved_at)) + (row.approver_name ? detailField('Rejected By', esc(row.approver_name)) : '');
   return '';
 }
 

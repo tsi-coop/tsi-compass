@@ -187,13 +187,16 @@ public class Operations implements Action {
                 "TO_CHAR(cr.approved_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS approved_at, " +
                 "cr.approval_status, cr.rejection_reason, " +
                 "req.username AS requester_name, apr.username AS approver_name, " +
+                // approver_name here is who approved/rejected the change request
+                // (cr.approver_id, the Supervisor gate) - the same action that
+                // sets approved_at - not the separately-assigned compliance_approver_id.
                 "(SELECT string_agg(COALESCE(cu.username,'Unknown') || ' (' || " +
                 "TO_CHAR(cc.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') || '): ' || cc.comment, E'\n' ORDER BY cc.created_at) " +
                 "FROM change_request_comments cc LEFT JOIN users cu ON cu.id = cc.author_id " +
                 "WHERE cc.change_request_id = cr.id) AS comments_text " +
                 "FROM change_requests cr " +
                 "LEFT JOIN users req ON req.id = cr.requester_id " +
-                "LEFT JOIN users apr ON apr.id = cr.compliance_approver_id" + where +
+                "LEFT JOIN users apr ON apr.id = cr.approver_id" + where +
                 " ORDER BY cr.created_at DESC" + (export ? "" : " LIMIT ? OFFSET ?");
             p = conn.prepareStatement(dataSql); int idx = 1;
             if (!isBlank(status)) p.setString(idx++, status);
@@ -651,11 +654,13 @@ public class Operations implements Action {
                 "tc.id::text AS category_id, tc.name AS category_name, tc.owning_role, " +
                 "tsc.id::text AS subcategory_id, tsc.name AS subcategory_name, " +
                 "ht.resolution_notes, " +
-                "inc.id::text AS incident_id " +
+                "inc.id::text AS incident_id, " +
+                "apr.username AS approver_name " +
                 "FROM helpdesk_tickets ht " +
                 "LEFT JOIN assets a ON a.id = ht.asset_id " +
                 "LEFT JOIN users cb ON cb.id = ht.created_by " +
                 "LEFT JOIN users at ON at.id = ht.assigned_to " +
+                "LEFT JOIN users apr ON apr.id = ht.approver_id " +
                 "LEFT JOIN ticket_categories tc ON tc.id = ht.category_id " +
                 "LEFT JOIN ticket_subcategories tsc ON tsc.id = ht.subcategory_id " +
                 "LEFT JOIN incidents inc ON inc.ticket_escalation_id = ht.id" + where +
@@ -696,6 +701,7 @@ public class Operations implements Action {
                 t.put("subcategory_name", rs.getString("subcategory_name"));
                 t.put("resolution_notes", rs.getString("resolution_notes"));
                 t.put("incident_id",      rs.getString("incident_id"));
+                t.put("approver_name",    rs.getString("approver_name"));
                 list.add(t);
             }
         } finally { if (pool != null) try { pool.cleanup(rs, p, conn); } catch(Exception i){} }

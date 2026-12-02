@@ -206,10 +206,10 @@ function approvalDetailHtml(item) {
   var s = item.approval_status;
   if (!s || s === 'NOT_REQUIRED') return '';
   if (s === 'PENDING') return detailField('Approval', '<span class="pill watch">Pending approval</span>');
-  if (s === 'APPROVED') return detailField('Approval', '<span class="pill good">Approved</span> ' + fmtDateTime(item.approved_at));
+  if (s === 'APPROVED') return detailField('Approval', '<span class="pill good">Approved</span> ' + fmtDateTime(item.approved_at)) + (item.approver_name ? detailField('Approved By', esc(item.approver_name)) : '');
   if (s === 'REJECTED') {
     var reason = item.rejection_reason ? ' — ' + esc(item.rejection_reason) : '';
-    return detailField('Approval', '<span class="pill risk">Rejected</span> ' + fmtDateTime(item.approved_at) + reason);
+    return detailField('Approval', '<span class="pill risk">Rejected</span> ' + fmtDateTime(item.approved_at) + reason) + (item.approver_name ? detailField('Rejected By', esc(item.approver_name)) : '');
   }
   return '';
 }

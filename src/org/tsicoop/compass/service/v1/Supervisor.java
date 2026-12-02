@@ -415,10 +415,11 @@ public class Supervisor implements Action {
                 "TO_CHAR(ht.approved_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS approved_at, " +
                 "ht.approval_status, ht.rejection_reason, " +
                 "u.username AS requester_name, tc.name AS category_name, tsc.name AS subcategory_name, " +
-                "ht.resolution_notes " +
+                "ht.resolution_notes, apr.username AS approver_name " +
                 "FROM helpdesk_tickets ht JOIN users u ON u.id = ht.created_by " +
                 "LEFT JOIN ticket_categories tc ON tc.id = ht.category_id " +
-                "LEFT JOIN ticket_subcategories tsc ON tsc.id = ht.subcategory_id" +
+                "LEFT JOIN ticket_subcategories tsc ON tsc.id = ht.subcategory_id " +
+                "LEFT JOIN users apr ON apr.id = ht.approver_id" +
                 where + " ORDER BY ht.created_at DESC LIMIT ? OFFSET ?"
             );
             idx = 1; p.setArray(idx++, downline);
@@ -441,6 +442,7 @@ public class Supervisor implements Action {
                 t.put("category_name",   rs.getString("category_name"));
                 t.put("subcategory_name", rs.getString("subcategory_name"));
                 t.put("resolution_notes", rs.getString("resolution_notes"));
+                t.put("approver_name",   rs.getString("approver_name"));
                 list.add(t);
             }
         } finally { if (pool != null) try { pool.cleanup(rs, p, conn); } catch(Exception i){} }
@@ -483,8 +485,9 @@ public class Supervisor implements Action {
                 "TO_CHAR(cr.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at, " +
                 "TO_CHAR(cr.approved_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS approved_at, " +
                 "cr.approval_status, cr.rejection_reason, " +
-                "u.username AS requester_name " +
-                "FROM change_requests cr JOIN users u ON u.id = cr.requester_id" +
+                "u.username AS requester_name, apr.username AS approver_name " +
+                "FROM change_requests cr JOIN users u ON u.id = cr.requester_id " +
+                "LEFT JOIN users apr ON apr.id = cr.approver_id" +
                 where + " ORDER BY cr.created_at DESC LIMIT ? OFFSET ?"
             );
             idx = 1; p.setArray(idx++, downline);
@@ -504,6 +507,7 @@ public class Supervisor implements Action {
                 c.put("approval_status", rs.getString("approval_status"));
                 c.put("rejection_reason", rs.getString("rejection_reason"));
                 c.put("requester_name", rs.getString("requester_name"));
+                c.put("approver_name",  rs.getString("approver_name"));
                 list.add(c);
             }
         } finally { if (pool != null) try { pool.cleanup(rs, p, conn); } catch(Exception i){} }

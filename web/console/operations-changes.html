@@ -296,8 +296,8 @@ function openEdit(id){
   document.getElementById('edit-requester').textContent=c.requester_name||'-';
   document.getElementById('edit-submitted').textContent=fmtDateTime(c.created_at);
   var apRow=document.getElementById('edit-approval-row'),apInfo=document.getElementById('edit-approval-info');
-  if(c.approval_status==='APPROVED'){apRow.style.display='';apInfo.innerHTML='<span class="pill good">Approved</span> '+fmtDateTime(c.approved_at);}
-  else if(c.approval_status==='REJECTED'){apRow.style.display='';apInfo.innerHTML='<span class="pill risk">Rejected</span> '+fmtDateTime(c.approved_at)+(c.rejection_reason?' — '+esc(c.rejection_reason):'');}
+  if(c.approval_status==='APPROVED'){apRow.style.display='';apInfo.innerHTML='<span class="pill good">Approved</span> '+fmtDateTime(c.approved_at)+(c.approver_name?' by '+esc(c.approver_name):'');}
+  else if(c.approval_status==='REJECTED'){apRow.style.display='';apInfo.innerHTML='<span class="pill risk">Rejected</span> '+fmtDateTime(c.approved_at)+(c.approver_name?' by '+esc(c.approver_name):'')+(c.rejection_reason?' — '+esc(c.rejection_reason):'');}
   else if(c.approval_status==='PENDING'){apRow.style.display='';apInfo.innerHTML='<span class="pill watch">Pending approval</span>';}
   else{apRow.style.display='none';}
   document.getElementById('edit-description').textContent=c.description||'-';

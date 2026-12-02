@@ -406,8 +406,8 @@ function openEdit(id){
   loadSubcategoriesFor('edit-category','edit-subcategory',t.subcategory_id||'');
   document.getElementById('edit-resolution-notes').value=t.resolution_notes||'';
   var apRow=document.getElementById('edit-approval-row'),apInfo=document.getElementById('edit-approval-info');
-  if(t.approval_status==='APPROVED'){apRow.style.display='';apInfo.innerHTML='<span class="pill good">Approved</span> '+fmtDateTime(t.approved_at);}
-  else if(t.approval_status==='REJECTED'){apRow.style.display='';apInfo.innerHTML='<span class="pill risk">Rejected</span> '+fmtDateTime(t.approved_at)+(t.rejection_reason?' — '+esc(t.rejection_reason):'');}
+  if(t.approval_status==='APPROVED'){apRow.style.display='';apInfo.innerHTML='<span class="pill good">Approved</span> '+fmtDateTime(t.approved_at)+(t.approver_name?' by '+esc(t.approver_name):'');}
+  else if(t.approval_status==='REJECTED'){apRow.style.display='';apInfo.innerHTML='<span class="pill risk">Rejected</span> '+fmtDateTime(t.approved_at)+(t.approver_name?' by '+esc(t.approver_name):'')+(t.rejection_reason?' — '+esc(t.rejection_reason):'');}
   else if(t.approval_status==='PENDING'){apRow.style.display='';apInfo.innerHTML='<span class="pill watch">Pending approval</span>';}
   else{apRow.style.display='none';}
   loadEditAttachments(t.id);

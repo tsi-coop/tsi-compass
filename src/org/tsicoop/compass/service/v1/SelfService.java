@@ -215,9 +215,11 @@ public class SelfService implements Action {
                 "TO_CHAR(ht.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at, tc.name AS category_name, " +
                 "tsc.name AS subcategory_name, " +
                 "ht.approval_status, ht.rejection_reason, ht.resolution_notes, " +
-                "TO_CHAR(ht.approved_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS approved_at " +
+                "TO_CHAR(ht.approved_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS approved_at, " +
+                "apr.username AS approver_name " +
                 "FROM helpdesk_tickets ht LEFT JOIN ticket_categories tc ON tc.id = ht.category_id " +
-                "LEFT JOIN ticket_subcategories tsc ON tsc.id = ht.subcategory_id" +
+                "LEFT JOIN ticket_subcategories tsc ON tsc.id = ht.subcategory_id " +
+                "LEFT JOIN users apr ON apr.id = ht.approver_id" +
                 where +
                 " ORDER BY ht.created_at DESC LIMIT ? OFFSET ?"
             );
@@ -239,6 +241,7 @@ public class SelfService implements Action {
                 t.put("rejection_reason", rs.getString("rejection_reason"));
                 t.put("resolution_notes", rs.getString("resolution_notes"));
                 t.put("approved_at", rs.getString("approved_at"));
+                t.put("approver_name", rs.getString("approver_name"));
                 list.add(t);
             }
         } finally { if (pool != null) try { pool.cleanup(rs, p, conn); } catch(Exception i){} }
@@ -678,10 +681,11 @@ public class SelfService implements Action {
             rs = null; p = null;
 
             p = conn.prepareStatement(
-                "SELECT id::text, title, description, stage, status, " +
-                "TO_CHAR(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at, approval_status, rejection_reason, " +
-                "TO_CHAR(approved_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS approved_at " +
-                "FROM change_requests" + where + " ORDER BY created_at DESC LIMIT ? OFFSET ?"
+                "SELECT cr.id::text, cr.title, cr.description, cr.stage, cr.status, " +
+                "TO_CHAR(cr.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at, cr.approval_status, cr.rejection_reason, " +
+                "TO_CHAR(cr.approved_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS approved_at, " +
+                "apr.username AS approver_name " +
+                "FROM change_requests cr LEFT JOIN users apr ON apr.id = cr.approver_id" + where + " ORDER BY cr.created_at DESC LIMIT ? OFFSET ?"
             );
             idx = 1; p.setObject(idx++, selfId);
             if (!isBlank(search)) { String like = "%" + search + "%"; p.setString(idx++, like); p.setString(idx++, like); }
@@ -698,6 +702,7 @@ public class SelfService implements Action {
                 c.put("approval_status", rs.getString("approval_status"));
                 c.put("rejection_reason", rs.getString("rejection_reason"));
                 c.put("approved_at", rs.getString("approved_at"));
+                c.put("approver_name", rs.getString("approver_name"));
                 list.add(c);
             }
         } finally { if (pool != null) try { pool.cleanup(rs, p, conn); } catch(Exception i){} }
