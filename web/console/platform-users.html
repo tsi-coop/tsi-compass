@@ -605,6 +605,7 @@ window.activateUser = function(id) {
     showToast('User activated successfully.');
     loadUsers(state.page);
     loadMetrics();
+    loadSupervisors();
   });
 };
 
@@ -640,6 +641,7 @@ document.getElementById('form-provision').addEventListener('submit', function(e)
     showToast('User provisioned successfully.');
     loadUsers(1);
     loadMetrics();
+    loadSupervisors();
   });
 });
 
@@ -665,6 +667,7 @@ document.getElementById('form-edit-user').addEventListener('submit', function(e)
     showToast('User updated successfully.');
     loadUsers(state.page);
     loadMetrics();
+    loadSupervisors();
   });
 });
 
@@ -682,6 +685,7 @@ document.getElementById('form-deactivate').addEventListener('submit', function(e
     showToast('User deactivated.');
     loadUsers(state.page);
     loadMetrics();
+    loadSupervisors();
   });
 });
 

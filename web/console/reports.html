@@ -220,7 +220,7 @@ function toCSV(rows,cols){
 }
 
 function downloadCSV(csv,filename){
-  var blob=new Blob([csv],{type:'text/csv;charset=utf-8;'});
+  var blob=new Blob(['﻿'+csv],{type:'text/csv;charset=utf-8;'});
   var url=URL.createObjectURL(blob);
   var a=document.createElement('a');a.href=url;
   a.download=filename+'-'+new Date().toISOString().substring(0,10)+'.csv';

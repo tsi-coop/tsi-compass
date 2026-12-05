@@ -160,7 +160,7 @@ tbody tr:last-child td{border-bottom:none}
 <div id="modal-rename" class="modal-overlay" onclick="if(event.target===this)closeModal('modal-rename')">
   <div class="modal-box">
     <div class="modal-head">
-      <h2>Rename Category</h2>
+      <h2>Edit Category</h2>
       <button class="modal-close" onclick="closeModal('modal-rename')">&#x2715;</button>
     </div>
     <form id="form-rename" onsubmit="submitRename(event)">
@@ -333,7 +333,7 @@ function renderCategories() {
       (subcats.length ? activeCount + ' of ' + subcats.length + ' active' : (isAdmin ? '+ Add' : 'None defined')) + '</button>';
     var actions = isAdmin
       ? '<div class="row-actions">' +
-        '<button class="btn sm" onclick="openRename(\'' + esc(c.id) + '\')">Rename</button>' +
+        '<button class="btn sm" onclick="openRename(\'' + esc(c.id) + '\')">Edit</button>' +
         '<button class="btn sm' + (c.is_active ? ' danger' : '') + '" onclick="toggleActive(\'' + esc(c.id) + '\',\'' + esc(c.name) + '\',' + (!c.is_active) + ')">' + (c.is_active ? 'Deactivate' : 'Activate') + '</button>' +
         '</div>'
       : '';
